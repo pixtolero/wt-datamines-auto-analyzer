@@ -2273,6 +2273,68 @@ _HL_UNLOCK_TYPE = {"decal": "decals", "title": "titles", "medal": "medals", "ico
 _IMG_EXT_RE = re.compile(r"\.(png|jpe?g|webp|svg|dds)$", re.I)
 
 
+_SND_KEY_RE = re.compile(r'^[-+](\s*)"(sfx\w*|sound\w*|\w*[Ss]ound\w*)": "([^"]*)",?$')
+
+
+def sound_notes(files: list) -> list:
+    """🔊 lines: new / removed entries and bank assets in sound_studio.blkx, plus sound path / event
+    changes (sfxPathStudio, sound_pathStudio, sfxEvent, sound…) in every other file."""
+    hl: list = []
+    for f in files:
+        patch = f.get("patch") or ""
+        if not patch or not f["path"].endswith(".blkx"):
+            continue
+        base = Path(f["path"]).name
+        if base == "sound_studio.blkx":
+            for sign, word in (("+", "new"), ("-", "removed")):
+                stack, found = [], []
+                for ln in patch.splitlines():
+                    if not ln.startswith(sign):
+                        continue
+                    m = re.match(r'^.(\s*)"([^"]+)": \{$', ln)
+                    if m:
+                        stack.append([len(m.group(1)), m.group(2), {}])
+                        continue
+                    m = re.match(r'^.(\s*)"(path|event|time)": ("[^"]*"|[\d.]+),?$', ln)
+                    if m and stack:
+                        stack[-1][2][m.group(2)] = m.group(3).strip('"')
+                    m = re.match(r'^.(\s*)\},?$', ln)
+                    if m and stack and len(m.group(1)) == stack[-1][0]:
+                        found.append(stack.pop())
+                found += stack
+                # keep only entries that are not just moved (same name on the other side)
+                other = set(re.findall(r'(?m)^%s\s*"([^"]+)": \{' % re.escape("-" if sign == "+" else "+"), patch))
+                found = [x for x in found if x[1] not in other]
+                banks = [x[1] for x in found if x[1].startswith("event_") or x[1].endswith(".assets")]
+                snd = [x for x in found if x[2].get("event") or x[2].get("path") and x[1] not in banks]
+                if snd:
+                    names = []
+                    for _, n, a in snd[:4]:
+                        extra = ", ".join(f"{k}={a[k]}" for k in ("event", "path", "time") if k in a)
+                        names.append(f"{n} ({extra})" if extra else n)
+                    hl.append(f"🔊 {len(snd)} {word} sound entr{'y' if len(snd) == 1 else 'ies'} in sound_studio.blkx: "
+                              + "; ".join(names) + (f" (+{len(snd) - 4} more)" if len(snd) > 4 else ""))
+                if banks:
+                    hl.append(f"🔊 {len(banks)} {word} sound bank(s): " + ", ".join(banks[:6])
+                              + (f" (+{len(banks) - 6} more)" if len(banks) > 6 else ""))
+            continue
+        olds, news = {}, {}
+        for ln in patch.splitlines():
+            m = _SND_KEY_RE.match(ln)
+            if m:
+                (olds if ln[0] == "-" else news).setdefault(m.group(2), []).append(m.group(3))
+        for key, nv in news.items():
+            ov = olds.get(key)
+            if ov and ov != nv and key not in ("sound_pathStudio_unused",):
+                hl.append(f"🔊 Sound changed in {base}: {key} {ov[0]} → {nv[0]}"
+                          + (f" (+{len(nv) - 1} more)" if len(nv) > 1 else ""))
+    seen, res = set(), []
+    for l in hl:
+        if l not in seen:
+            seen.add(l); res.append(l)
+    return res[:8]
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict) -> list:
     """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
@@ -2367,6 +2429,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     for n_ in out.get("Missions", []):
         if "join-in-progress" in n_:
             hl.append("🗺️ Mission: " + _one_line(n_, 140))
+    hl.extend(sound_notes(files))
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
         hl.append("🏆 New trophy: " + ", ".join(t[:3]) + more(t, 3))
