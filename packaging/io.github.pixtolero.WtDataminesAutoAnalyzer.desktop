@@ -1,0 +1,32 @@
+[Desktop Entry]
+Type=Application
+Name=WT Datamines Auto Analyzer
+GenericName=War Thunder datamine watcher
+GenericName[fr]=Surveillance du datamine War Thunder
+GenericName[de]=War-Thunder-Datamine-Überwachung
+GenericName[it]=Monitor del datamine di War Thunder
+GenericName[es]=Vigilante del datamine de War Thunder
+GenericName[ru]=Слежение за датамайном War Thunder
+Comment=Watches the War Thunder datamine and reports new vehicles, BR changes and more
+Comment[fr]=Surveille le datamine de War Thunder : nouveaux véhicules, changements de BR et plus
+Comment[de]=Überwacht den War-Thunder-Datamine: neue Fahrzeuge, BR-Änderungen und mehr
+Comment[it]=Monitora il datamine di War Thunder: nuovi veicoli, modifiche ai BR e altro
+Comment[es]=Vigila el datamine de War Thunder: vehículos nuevos, cambios de BR y más
+Comment[ru]=Следит за датамайном War Thunder: новая техника, изменения БР и не только
+Exec=wt-datamines-auto-analyzer
+Icon=io.github.pixtolero.WtDataminesAutoAnalyzer
+Terminal=false
+Categories=Game;Utility;GTK;Network;
+Keywords=War Thunder;datamine;commit;BR;battle rating;vehicles;notifications;
+StartupNotify=true
+StartupWMClass=io.github.pixtolero.WtDataminesAutoAnalyzer
+Actions=background;
+
+[Desktop Action background]
+Name=Start in the background
+Name[fr]=Démarrer en arrière-plan
+Name[de]=Im Hintergrund starten
+Name[it]=Avvia in background
+Name[es]=Iniciar en segundo plano
+Name[ru]=Запустить в фоне
+Exec=wt-datamines-auto-analyzer --background

@@ -1,2 +1,164 @@
 # wt-datamines-auto-analyzer
-Automated War Thunder datamine analyzer — watches gszabi99/War-Thunder-Datamine, classifies changes (vehicles, BR, shop, missions), reports to terminal, Discord &amp; GTK4 GUI.
+
+![](packaging/icons/128x128/io.github.pixtolero.WtDataminesAutoAnalyzer.png)
+
+Automated **War Thunder datamine analyzer**: watches [gszabi99/War-Thunder-Datamine](https://github.com/gszabi99/War-Thunder-Datamine), classifies what every commit changes (new vehicles, BR, shop, missions, localization, images…), and reports it in a GTK4 / libadwaita GUI, in the terminal and on Discord. It can keep running in the background and send you a desktop notification as soon as a new commit has been analysed.
+
+> ⚠️ Not affiliated with, or endorsed by, Gaijin Entertainment.
+
+![Main window: new vehicles detected in a commit](screenshots/new-vehicles.png)
+
+## Features
+
+- **Commit analysis**: every commit is turned into readable sections instead of a raw diff, with the changed files grouped by category.
+- **New vehicles highlighted**: tier, BR, premium / gift / hidden status and country, shown at the top of the commit and as a green badge in the commit list.
+- **BR changes** (AB / RB / SB, read from `wpcost.blkx`), **shop and marketplace visibility changes**, new missions, game parameters, localization texts grouped by kind, game-code changes.
+- **Images**: changed images are downloaded and shown as thumbnails (click to open); new ones are also linked in the report.
+- **Game versions**: the sidebar shows the current *dev* version (datamine), the *WiP live* and the *regular live* versions ([War-Thunder-Live-Version](https://github.com/gszabi99/War-Thunder-Live-Version)).
+- **Background watching & notifications**: close the window and the app keeps polling; a desktop notification is sent for each new commit (new vehicles only, notable commits, or every commit: your choice). Optional start at login, hidden.
+- **Discord alerts**: send any analysis to a webhook (button in the GUI), or automatically for new notable commits. Each commit is alerted only once, even if you use both the GUI and the command line (shared state file).
+- **Analyse any commit**: paste a SHA or a commit URL.
+- **Copy as Markdown**, **open on GitHub**, filter out commits with nothing notable.
+- **Preferences**: sync interval, your own Discord webhook, notifications, background mode, language.
+- **i18n**: English, French, German, Italian, Spanish and Russian interface. The analysis texts stay in English.
+- **Command line**: the same analysis engine as a terminal tool (`--loop`, cron entry, one-shot `--commit`).
+
+| | |
+|---|---|
+| ![Commit details with images](screenshots/commit-details.png) | ![Preferences](screenshots/preferences.png) |
+
+## Installation
+
+Requirements: Python 3.10+, GTK 4 and **libadwaita 1.5+** (for the About dialog), and `requests`.
+
+### 1. Dependencies
+
+System packages only, no pip:
+
+```bash
+# Fedora
+sudo dnf install python3-gobject gtk4 libadwaita python3-requests
+
+# Debian / Ubuntu
+sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-requests
+
+# Arch / CachyOS
+sudo pacman -S python-gobject gtk4 libadwaita python-requests
+```
+
+Emojis in the highlights need an emoji font, e.g. `noto-fonts-emoji`. The command-line tool only needs Python and `requests`.
+
+### 2. Install the app (recommended)
+
+```bash
+git clone https://github.com/pixtolero/wt-datamines-auto-analyzer.git
+cd wt-datamines-auto-analyzer
+./install.sh
+```
+
+The install is **per-user: no sudo, nothing outside your home directory**. It adds:
+
+| What | Where |
+|---|---|
+| The two Python scripts | `~/.local/share/wt-datamines-auto-analyzer/` |
+| GUI launcher (`wt-datamines-auto-analyzer`) | `~/.local/bin/` |
+| Command-line launcher (`wt-datamines-watch`) | `~/.local/bin/` |
+| Menu entry ("WT Datamines Auto Analyzer") | `~/.local/share/applications/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop` |
+| Icon (48 to 512 px) | `~/.local/share/icons/hicolor/<size>/apps/` |
+
+(`$XDG_DATA_HOME` and `$XDG_BIN_HOME` are honored if set.) The script warns if GTK4 / libadwaita / requests are missing, but installs anyway.
+
+**Install it, don't just run it from the folder, if you want notifications:** desktop environments tie notifications and the app icon to the installed menu entry.
+
+To **update**, `git pull` and run `./install.sh` again.
+
+### Run without installing
+
+Keep both scripts in the same folder (`wt_datamine_gui.py` imports `wt_datamine_watch.py`) and run:
+
+```bash
+python3 wt_datamine_gui.py
+```
+
+## Background mode and notifications
+
+- **Closing the window keeps the app running** and checking for new commits (setting *Keep running when the window is closed*, on by default). The first time, a notification tells you how to quit for good.
+- Menu → **Run in background** hides the window on purpose; menu → **Quit** (or `Ctrl+Q`) exits completely.
+- **Bring the window back** by launching the app again from your menu, or by clicking a notification (it opens the commit directly). GTK4 has no tray icon, so there is none.
+- **Start at login (hidden)** adds an autostart entry that launches `wt-datamines-auto-analyzer --background`. You can also start it that way by hand, or from the *Start in the background* action of the menu entry.
+- **Notifications** can be set to *Off*, *New vehicles only*, *Notable commits* (default) or *Every commit*, with a test button in the preferences. Notifications for commits with new vehicles are high priority and list the vehicle names.
+- The *Pause* button in the sidebar suspends watching altogether.
+
+## Uninstall
+
+```bash
+./install.sh --uninstall   # removes the app, keeps your settings and state
+./install.sh --purge       # removes the app AND settings, state and the autostart entry
+```
+
+If the app is still running in the background, quit it from its menu first. If you already deleted the cloned repository, remove the files by hand:
+
+```bash
+rm -rf ~/.local/share/wt-datamines-auto-analyzer ~/.local/bin/wt-datamines-auto-analyzer ~/.local/bin/wt-datamines-watch
+rm -f ~/.local/share/applications/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop
+rm -f ~/.local/share/icons/hicolor/*/apps/io.github.pixtolero.WtDataminesAutoAnalyzer.png
+rm -f ~/.config/autostart/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop
+rm -f ~/.config/wt_datamine_gui.json ~/.cache/wt_datamine_last_sha.json     # optional: settings and state
+```
+
+## Usage
+
+### GUI
+
+Launch **WT Datamines Auto Analyzer** from your application menu, or run `wt-datamines-auto-analyzer`. From a source checkout: `python3 wt_datamine_gui.py`.
+
+- Pick a commit in the sidebar. Badges show its content (`NEW 2` = new vehicles, `5 sections`, `VERSION` for version-only commits).
+- 🔍 analyses any commit by SHA or URL, ⟳ refreshes now, ⏸ pauses watching.
+- **Discord** sends the current analysis to your webhook, the clipboard button copies it as Markdown, the browser button opens the commit on GitHub.
+
+### Command line
+
+```bash
+wt-datamines-watch                          # single poll (ideal for cron)
+wt-datamines-watch --loop                   # continuous mode, polls every DATAMINE_POLL_INTERVAL seconds
+wt-datamines-watch --commit <sha|url>       # analyse ONE commit now (add --dump to save it, --discord to post it)
+wt-datamines-watch --terminal-only          # skip the Discord webhook
+wt-datamines-watch --install-cron [MIN]     # add a crontab entry (default every 15 min); see also --cron-status, --uninstall-cron
+wt-datamines-watch --forget-ledger          # reset the "already alerted" ledger
+wt-datamines-watch --help                   # all options
+```
+
+## Configuration
+
+The GUI saves its settings in `~/.config/wt_datamine_gui.json` (language, sync interval, notifications, background, your Discord webhook). The file is restricted to your user because it can hold the webhook URL. These settings win over the environment variables below for the GUI; the command line only reads the environment.
+
+| Env var | Default | Meaning |
+|---|---|---|
+| `GITHUB_TOKEN` | *(none)* | **Strongly recommended**: raises the GitHub API limit from 60 to 5000 requests/hour. A version-bump backlog can burn the anonymous limit in one run. |
+| `DATAMINE_DISCORD_WEBHOOK_URL` | *(none)* | Discord webhook for alerts (`DISCORD_WEBHOOK_URL` also works). In the GUI you can set your own in Preferences instead. |
+| `DATAMINE_POLL_INTERVAL` | `900` | Seconds between polls (GUI: *Sync interval* in Preferences, minimum 1 minute). |
+| `DATAMINE_STATE_FILE` | `~/.cache/wt_datamine_last_sha.json` | Last analysed commit + "already alerted" ledger, shared by the GUI and the CLI. |
+| `PIXTO_MONITOR_PATH` | `~/PixtoMonitor` | Base folder for downloaded images, dumps and cron logs. |
+| `DATAMINE_PICS_DIR` | `$PIXTO_MONITOR_PATH/wt_pics` | Where changed images are downloaded (one folder per commit). |
+| `DATAMINE_DUMP_DIR` | `$PIXTO_MONITOR_PATH/datamine_dumps` | Where `--commit --dump` saves raw commits. |
+| `DATAMINE_MAX_SECTIONS` | `300` | Maximum number of sections shown for a very large commit. |
+| `DATAMINE_GUI_MAX_IMAGES` | `48` | Maximum thumbnails per commit in the GUI. |
+
+Example for a terminal session (do not commit tokens or webhook URLs):
+
+```bash
+export GITHUB_TOKEN=ghp_xxx
+export DATAMINE_DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+wt-datamines-auto-analyzer
+```
+
+## Data source
+
+- [War-Thunder-Datamine](https://github.com/gszabi99/War-Thunder-Datamine) by gszabi99: the commits analysed by this tool.
+- [War-Thunder-Live-Version](https://github.com/gszabi99/War-Thunder-Live-Version) by gszabi99: the WiP live and regular live version numbers.
+
+The analysis is automatic and heuristic: it reads what changed in the datamine files, so it can miss or misword things. Treat it as a quick overview, not as an official source.
+
+## License
+
+MIT, see [LICENSE](LICENSE).

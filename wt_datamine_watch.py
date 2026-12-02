@@ -1,0 +1,3447 @@
+#!/usr/bin/env python3
+"""
+wt_datamine_watch.py — Watches the gszabi99/War-Thunder-Datamine GitHub repo
+for new commits and reports detected content (vehicles, weapons, shop entries,
+BATTLE RATING changes, localization hints, NEW IMAGES) both in the terminal
+(Discord-embed style) and to a Discord webhook.
+
+SETUP — Discord webhook:
+    Add this line to your PixtoMonitor .env (and do NOT commit that file):
+        DATAMINE_DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
+
+All changed images (*.jpg/.png/.webp/.dds, added AND modified) are downloaded
+to /home/pixtolero/PixtoMonitor/wt_pics/<commit-sha>/ and the first ones are
+attached to the Discord alert (max 3 files, 8 MB total).
+
+Anti-duplicate: every commit already sent to Discord is recorded in the state
+file ("alerted" ledger). Replays (aborted runs, moved anchor, deep backlogs)
+will never re-send an embed twice.
+
+SHOP ENTRY DETAILS (2026-11):
+    For wpcost.blkx / shop.blkx the script now downloads the unified diff
+    ("patch") of the file from the GitHub API and parses it per entry:
+      + vehicle_name  -> NEW shop entry (with country, rank, event, gift, cost...)
+      - vehicle_name  -> REMOVED from the shop
+      ~ vehicle_name  -> MODIFIED (changed attributes shown as key: old->new)
+    If GitHub omits the patch (huge diffs), a note is shown instead.
+
+BATTLE RATING CHANGES (2026-11):
+    The BR of a vehicle is stored in wpcost.blkx as economicRank*
+    (BR = economicRank / 3 + 1, e.g. 26 -> 9.7, 27 -> 10.0). Any change of
+    economicRankArcade / Historical / Simulation is shown as old -> new BR
+    (AB / RB / SB) in a dedicated "BR CHANGES" section (terminal + Discord).
+    FALLBACK: if GitHub omits the patch of wpcost (huge update commits), the
+    script downloads wpcost at the commit AND at its parent (raw.githubusercontent,
+    not counted in the API rate limit) and compares both versions entry by entry.
+
+STRONGLY RECOMMENDED — GitHub token (a version-bump backlog burns the
+anonymous 60 req/h limit in one run):
+    export GITHUB_TOKEN=ghp_xxx    # 5000 req/h
+
+Usage:
+    python wt_datamine_watch.py            # single poll (ideal for cron)
+    python wt_datamine_watch.py --loop     # continuous mode, polls every POLL_INTERVAL seconds
+    python wt_datamine_watch.py --install-cron [MIN]  # add a crontab entry (default every 15 min)
+    python wt_datamine_watch.py --cron-status         # show the entry + log state
+    python wt_datamine_watch.py --uninstall-cron      # remove the entry
+    python wt_datamine_watch.py --cron                # what cron runs: 1 poll, lock + log (not for manual use)
+    python wt_datamine_watch.py --no-download   # disable local image download
+    python wt_datamine_watch.py --terminal-only # skip Discord webhook
+    python wt_datamine_watch.py --forget-ledger  # reset the dedup ledger (re-send everything)
+    python wt_datamine_watch.py --commit <sha|url> [--dump] [--discord]
+                                                 # analyse ONE commit now; --dump saves the raw commit
+                                                 # (files + patches) to ~/PixtoMonitor/datamine_dumps/<sha8>.json
+
+Dependencies (Arch/CachyOS):
+    sudo pacman -S python-requests
+
+Optional:
+    export DATAMINE_POLL_INTERVAL=900
+    export DATAMINE_PICS_DIR=/custom/path   # default: ~/PixtoMonitor/wt_pics
+"""
+
+import argparse
+import json
+import math
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import requests
+
+# --------------------------------------------------------------------------- #
+# Configuration                                                               #
+# --------------------------------------------------------------------------- #
+
+REPO = "gszabi99/War-Thunder-Datamine"
+BRANCH = "master"
+API_BASE = f"https://api.github.com/repos/{REPO}"
+RAW_BASE = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}"
+REPO_URL = f"https://github.com/{REPO}"
+
+# Load .env FIRST so GITHUB_TOKEN / webhooks are visible everywhere below.
+PROJECT_PATH = Path(os.getenv("PIXTO_MONITOR_PATH", Path.home() / "PixtoMonitor"))
+
+
+def load_env_file() -> None:
+    """Load KEY=VALUE pairs from ~/.env then PROJECT_PATH/.env (no override)."""
+    for candidate in (Path.home() / ".env", PROJECT_PATH / ".env"):
+        if not candidate.exists():
+            continue
+        try:
+            for raw in candidate.read_text(encoding="utf-8").splitlines():
+                line = raw.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                key, _, value = line.partition("=")
+                key, value = key.strip(), value.strip().strip('"').strip("'")
+                os.environ.setdefault(key, value)
+        except OSError:
+            pass
+
+
+load_env_file()
+
+# Webhook from environment / .env only — never hardcode it here (public repo!).
+DISCORD_WEBHOOK_URL = os.getenv("DATAMINE_DISCORD_WEBHOOK_URL", "")
+
+STATE_FILE = Path(os.getenv("DATAMINE_STATE_FILE", Path.home() / ".cache" / "wt_datamine_last_sha.json"))
+POLL_INTERVAL = int(os.getenv("DATAMINE_POLL_INTERVAL", "900"))  # 15 min in --loop mode
+HTTP_TIMEOUT = 30
+BOX_MAX_WIDTH = 100
+PICS_DIR = Path(os.getenv("DATAMINE_PICS_DIR", PROJECT_PATH / "wt_pics"))
+
+DUMP_DIR = Path(os.getenv("DATAMINE_DUMP_DIR", PROJECT_PATH / "datamine_dumps"))
+DUMP_PATCH_MAX = 150_000      # chars kept per file patch in a dump (a lang csv line = ~1.5 KB)
+DUMP_TOTAL_MAX = 3_000_000    # chars of patches kept per dump (a big update commit is huge)
+
+FETCH_DEPTH = 100    # catch-up window (GitHub max per_page; same API cost as 30)
+LEDGER_MAX = 200     # how many past alerted commits to remember (anti-duplicate)
+
+# Discord attachment limits: 10 files / ~8 MB per message on a free server.
+MAX_DISCORD_IMAGES = 3
+MAX_DISCORD_BYTES = 8 * 1024 * 1024
+
+# Images matching these folders get priority when picking what to attach.
+PRIORITY_IMAGE_RE = re.compile(r"(loading|preview|hangar|changelog|release|shop|market)", re.IGNORECASE)
+IMAGE_EXT_RE = re.compile(r"\.(jpg|jpeg|png|webp|gif)$", re.IGNORECASE)  # gif too: Discord animates it
+
+HEADERS = {
+    "Accept": "application/vnd.github+json",
+    "User-Agent": "wt-datamine-watch",
+    **({"Authorization": f"Bearer {os.environ['GITHUB_TOKEN']}"} if os.getenv("GITHUB_TOKEN") else {}),
+}
+
+# Game-file paths worth watching (regex on file path).
+# NOTE 2026-11: Gaijin/gszabi99 migrated many files to the compressed .blkx
+# format and new locations (gamedata/flightmodels, gamedata/groundmodels).
+# Patterns accept BOTH .blk and .blkx and both old and new paths.
+INTERESTING_PATTERNS = {
+    "NEW VEHICLE (flight model)": r"^aces\.vromfs\.bin_u/"
+                                  r"(?:units/[^/]+/(flightmodel|.*\.blkx?)"
+                                  r"|gamedata/flightmodels/[^/]+\.blkx?)$",
+    "NEW VEHICLE (tank model)":   r"^aces\.vromfs\.bin_u/"
+                                  r"(?:tankmodels/[^/]+/"
+                                  r"|gamedata/groundmodels/[^/]+\.blkx?)",
+    "NEW WEAPON":                 r"^aces\.vromfs\.bin_u/gamedata/weapons/"
+                                  r"(rocketguns|groundmodels_scenery|weaponpresets|machineguns|cannons)/",
+    "EVENT VEHICLE":              r"_event\.blkx?$",
+    "SHOP ENTRY (wpcost)":        r"^char\.vromfs\.bin_u/config/wpcost\.blkx?$",
+    "SHOP / EVENTS (shop blk)":   r"^char\.vromfs\.bin_u/config/shop(\.blkx?|/)",
+    # lang files live in lang/<name>.csv (no numeric sub-folder); regional-lang holds the regional texts
+    "LOCALIZATION HINT":          r"^(?:regional-)?lang\.vromfs\.bin_u/lang/(?:\d+/)?[^/]+\.(csv|blkx?)$",
+    "GAME SETTINGS":              r"^char\.vromfs\.bin_u/config/game_settings\.blkx$",
+    "REGIONAL (decals/skins/events)": r"^regional\.vromfs\.bin_u/.*\.blkx?$",
+    "MARKETPLACE ITEM":          r"^(char|gui)\.vromfs\.bin_u/.*(market|inventory|dlc_entitlement)",
+    "NEW IMAGE":                  r"\.(jpg|jpeg|png|webp|dds)$",
+}
+
+# Files whose unified diff (patch) is fetched and parsed for shop details.
+SHOP_PATCH_PATH_RE = re.compile(r"^char\.vromfs\.bin_u/config/(wpcost\.blkx?|shop\.blkx?|shop/)")
+
+# Files whose diff feeds the detailed analysis (stats, params, UI code, texts).
+DETAIL_PATH_RE = re.compile(
+    r"^(mis\.vromfs\.bin_u/.*\.blkx|char\.vromfs\.bin_u/config/unittags\.blkx|aces\.vromfs\.bin_u/(gamedata/(flightmodels|groundmodels|weapons|units|sensors|weaponpresets|damage_model|templates|levels|scenes|environments)/|wtlibs/|config/|tankmodels/|templates/)"
+    r"|gui\.vromfs\.bin_u/.*\.(?:nut|das)$"
+    r"|game\.vromfs\.bin_u/.*\.(?:das|nut)$"
+    r"|(?:regional-)?lang\.vromfs\.bin_u/lang/[^/]+\.csv$"
+    r"|regional\.vromfs\.bin_u/.*\.blkx?$"
+    r"|char\.vromfs\.bin_u/config/(?:game_settings|unlocks)\.blkx$"
+    r"|version$)")
+
+# Readable names for the technical keys most often touched by balance changes.
+KEY_LABELS = {
+    "AfterburnerBoost": "WEP boost",
+    "ThrottleBoost": "military power boost",
+    "AfterburnerManifoldPressure": "WEP manifold pressure (ata)",
+    "ManifoldPressure": "manifold pressure (ata)",
+    "GovernorFast": "fast propeller governor",
+    "GovernorSpeed": "propeller governor speed",
+    "ClAfterCritLow": "propeller blade Cl after low critical angle",
+    "ClAfterCritHigh": "propeller blade Cl after high critical angle",
+    "fovVertAnglesOffsetPart": "vertical FoV angle offset (hydrophone camera)",
+    "deadZoneDepth": "sonar dead zone depth (m)",
+    "armorThickness": "armour thickness (mm)",
+    "submerging": "submerging cooldown (s)",
+    "hydroShockArmorQuality": "armour modifier against hydroshock damage",
+    "genericDamageMult": "damage modifier against kinetic damage",
+    "forceMemQuotaKB": "forced memory quota (KB, PS5 Pro preset)",
+    "Mass": "mass (kg)", "Thrust": "thrust", "RPMMax": "max RPM",
+    "Ceiling1": "engine ceiling (m)", "PowerAtCeiling1": "power at ceiling",
+    "Power": "power", "MaxSpeed": "max speed", "CritAirSpeed": "critical speed",
+    "CritAirSpeedMach": "critical Mach", "Length": "length", "Span": "wingspan",
+    "Cd0": "zero-lift drag", "CdMin": "min drag", "Wing_Cl": "wing Cl",
+    "FuelMass": "fuel mass", "EmptyMass": "empty mass",
+    "targetClosureRateMin": "minimum target closure rate",
+    "aimMaxDist": "max AI aim range", "attackMaxDist": "max AI attack range",
+    "AttackMaxRadius": "max attack range", "threatSearchRad": "threat search radius",
+    "EngineName": "engine sound", "EngineNameModification": "engine sound (upgraded)",
+    "TrackSoundName": "track sounds", "TrackSoundNameCockpit": "track sounds (cockpit)",
+    "TrackSoundNameAi": "track sounds (AI)",
+    "minShipBowLifetime": "water foam min bow time",
+    "maxShipBowLifetime": "water foam max bow time",
+    "minShipTrailLifetime": "ship trail min lifetime",
+    "maxShipTrailLifetime": "ship trail max lifetime",
+}
+PCT_KEYS = {"hydroShockArmorQuality", "genericDamageMult"}      # stored as a ratio, shown as a % in game
+KM_KEYS = {"aimMaxDist", "attackMaxDist", "AttackMaxRadius", "threatSearchRad", "aimMinDist"}
+DETAIL_MAX_PER_SUBJECT = 14
+MAX_REPORT_SECTIONS = int(os.environ.get("DATAMINE_MAX_SECTIONS", "300"))   # a major update has ~2000
+NOISE_KEYS = {"version"}
+
+# Attributes extracted per shop entry (top-level-ish keys of a vehicle block).
+SHOP_DETAIL_ATTRS = (
+    "country", "rank", "event", "eventLabelId", "gift",
+    "cost", "costGold", "showOnlyWhenBought", "reqRank", "nations",
+)
+SHOP_DISPLAY_MAX = 12   # entries shown per file (terminal + Discord)
+
+# Economic rank -> Battle Rating:  BR = economicRank / 3 + 1.0
+# (26 -> 9.7, 27 -> 10.0). Any key starting with "economicRank" is tracked.
+BR_ATTR_RE = re.compile(r"^economicRank\w*$")
+BR_MODE_LABELS = (("Arcade", "AB"), ("Historical", "RB"), ("Simulation", "SB"))
+
+# Fallback when GitHub omits the patch of a big commit: wpcost is downloaded at
+# the commit and at its parent, then compared entry by entry.
+WPCOST_PATH_RE = re.compile(r"^char\.vromfs\.bin_u/config/wpcost\.blkx?$")
+RAW_TIMEOUT = 90   # wpcost is several MB
+
+# Vehicle folder names matching these get flagged as BIG.
+BIG_DEAL_RE = re.compile(
+    r"(submarine|stealth|^f[_-]?\d{2}|^su[_-]?\d{2,3}|^j[_-]?\d{1,2}|^mig[_-]?\d|"
+    r"^yak[_-]?\d|^la[_-]?\d|^p[_-]?\d{1,2}|^b[_-]?\d{2}|^tu[_-]?\d|"
+    r"rafale|typhoon|gripen|raptor|burgoyne|centurion|leopard)",
+    re.IGNORECASE,
+)
+
+STATUS_MARK = {"added": "+", "modified": "~", "renamed": ">"}
+
+
+# --------------------------------------------------------------------------- #
+# ANSI helpers (terminal)                                                     #
+# --------------------------------------------------------------------------- #
+
+IS_TTY = sys.stdout.isatty()
+
+
+def _c(code: str, text: str) -> str:
+    return f"\033[{code}m{text}\033[0m" if IS_TTY else text
+
+
+BOLD    = lambda s: _c("1", s)
+DIM     = lambda s: _c("2", s)
+RED     = lambda s: _c("31", s)
+YELLOW  = lambda s: _c("33", s)
+GREEN   = lambda s: _c("32", s)
+CYAN    = lambda s: _c("36", s)
+MAGENTA = lambda s: _c("35", s)
+PURPLE  = lambda s: _c("38;5;99", s)   # closest ANSI 256 to Proton purple
+
+
+def github_link(text: str, url: str) -> str:
+    """OSC 8 clickable hyperlink (works in Kitty, GNOME Terminal, most modern terminals)."""
+    if not IS_TTY:
+        return text
+    return f"\033]8;;{url}\033\\{text}\033]8;;\033\\"
+
+
+# --------------------------------------------------------------------------- #
+# GitHub API helpers                                                          #
+# --------------------------------------------------------------------------- #
+
+def github_get(url: str):
+    """Returns parsed JSON, or None on ANY failure (incl. rate limit)."""
+    try:
+        resp = requests.get(url, headers=HEADERS, timeout=HTTP_TIMEOUT)
+        if resp.status_code == 403 and resp.headers.get("X-RateLimit-Remaining") == "0":
+            reset = int(resp.headers.get("X-RateLimit-Reset", "0"))
+            wait = max(reset - int(time.time()), 60)
+            print(RED(f"  GitHub rate limit hit, resets in {wait}s (export GITHUB_TOKEN to raise limits)."))
+            return None
+        resp.raise_for_status()
+        return resp.json()
+    except requests.RequestException as exc:
+        print(RED(f"  GitHub request failed ({url}): {exc}"))
+        return None
+
+
+def fetch_recent_commits(per_page: int = FETCH_DEPTH) -> list | None:
+    """None signals a hard failure — caller must not update state.
+    Returns commits NEWEST-FIRST (GitHub order)."""
+    data = github_get(f"{API_BASE}/commits?per_page={per_page}")
+    if not isinstance(data, list):
+        return None
+    return [
+        {
+            "sha": c["sha"],
+            "message": (c["commit"]["message"] or "").splitlines()[0][:200],
+            "author": (c["commit"]["author"]["name"] if c["commit"].get("author") else "unknown"),
+            "date": c["commit"]["author"]["date"] if c["commit"].get("author") else "",
+            "url": c["html_url"],
+        }
+        for c in data
+    ]
+
+
+def fetch_commit_details(sha: str) -> tuple[list | None, bool, str | None]:
+    """Return ([{path, status, patch?}] or None on failure, truncated, parent_sha).
+    The unified diff ("patch") is kept ONLY for shop files (wpcost/shop) —
+    it is what powers the detailed SHOP ENTRY / BR parsing. parent_sha feeds
+    the raw-file fallback used when GitHub omits that patch."""
+    data = fetch_commit_full(sha)
+    return commit_files(data)
+
+
+FILES_PER_PAGE = 300     # GitHub max for the files list of ONE commit response
+FILES_MAX_PAGES = 10     # GitHub hard limit: 3000 files per commit
+
+
+LARGE_COMMITS: dict = {}        # sha -> lines to show: GitHub gave no (or a capped) file list for this commit
+
+GIT_CACHE_DIR = Path(os.environ.get("DATAMINE_GIT_DIR", str(Path.home() / ".cache" / "wt_datamine" / "repo")))
+GIT_MAX_PATCHES = int(os.environ.get("DATAMINE_GIT_MAX_PATCHES", "2500"))
+GIT_MAX_PATCH_CHARS = 2_000_000     # a single diff bigger than this is treated like GitHub does: no patch
+GIT_DISABLED = os.environ.get("DATAMINE_NO_GIT", "") not in ("", "0")
+
+
+def _git(*args, timeout: int = 600) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", str(GIT_CACHE_DIR), *args], capture_output=True, text=True,
+                          errors="replace", timeout=timeout)
+
+
+def _git_priority(path: str) -> int:
+    """Which diffs to read first when a commit has more candidates than GIT_MAX_PATCHES."""
+    if path == "version" or path.startswith(("char.", "lang.", "lang_extra.", "regional", "game.")):
+        return 0
+    if re.match(r"^aces\.vromfs\.bin_u/(?:gamedata/(?:flightmodels|groundmodels|units|weapons|sensors)|config|tankmodels)/", path):
+        return 1
+    if path.startswith("gui."):
+        return 2
+    return 3
+
+
+def git_commit_files(sha: str, parent_sha: str) -> list | None:
+    """Full file list (+ patches of the interesting files) of a commit GitHub's API cannot describe,
+    using a blob-less partial clone kept in GIT_CACHE_DIR: only trees are downloaded, a file's
+    content is fetched on demand when it is diffed. Returns API-shaped entries, None on any failure."""
+    if GIT_DISABLED:
+        return None
+    try:
+        if not (GIT_CACHE_DIR / ".git").exists():
+            GIT_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            for cmd in (["init", "-q"], ["remote", "add", "origin", f"https://github.com/{REPO}.git"],
+                        ["config", "extensions.partialClone", "origin"], ["config", "gc.auto", "0"]):
+                _git(*cmd)
+        for ref in (sha,):
+            r = _git("fetch", "-q", "--filter=blob:none", "--depth=2", "origin", ref, timeout=900)
+            if r.returncode != 0:
+                print(DIM(f"    git fetch failed: {r.stderr.strip()[:200]}"))
+                return None
+        if _git("cat-file", "-e", parent_sha).returncode != 0:
+            r = _git("fetch", "-q", "--filter=blob:none", "--depth=1", "origin", parent_sha, timeout=900)
+            if r.returncode != 0:
+                return None
+        names = _git("diff", "--name-status", "--no-renames", parent_sha, sha, timeout=300)
+        if names.returncode != 0:
+            return None
+        status_of = {"A": "added", "D": "removed", "M": "modified"}
+        entries: dict = {}
+        for line in names.stdout.splitlines():
+            parts = line.split("\t", 1)
+            if len(parts) == 2 and parts[0][:1] in status_of:
+                entries[parts[1]] = {"filename": parts[1], "status": status_of[parts[0][:1]],
+                                     "additions": 0, "deletions": 0, "changes": 0}
+        want = sorted((p for p in entries if (DETAIL_PATH_RE.search(p) or SHOP_PATCH_PATH_RE.search(p))),
+                      key=lambda p: (_git_priority(p), p))[:GIT_MAX_PATCHES]
+        for i in range(0, len(want), 150):
+            chunk = want[i:i + 150]
+            r = _git("diff", "-U3", "--no-renames", parent_sha, sha, "--", *chunk, timeout=900)
+            if r.returncode != 0:
+                continue
+            for piece in re.split(r"(?m)^diff --git ", r.stdout)[1:]:
+                head, _, body = piece.partition("\n")
+                path = head.rsplit(" b/", 1)[-1] if " b/" in head else None
+                if path not in entries or "@@" not in body:
+                    continue
+                patch = body[body.index("@@"):]
+                if len(patch) > GIT_MAX_PATCH_CHARS:
+                    continue
+                e = entries[path]
+                e["patch"] = patch.rstrip("\n")
+                e["additions"] = sum(1 for l in patch.splitlines() if l.startswith("+") and not l.startswith("+++"))
+                e["deletions"] = sum(1 for l in patch.splitlines() if l.startswith("-") and not l.startswith("---"))
+                e["changes"] = e["additions"] + e["deletions"]
+        return list(entries.values())
+    except (OSError, subprocess.SubprocessError) as exc:
+        print(DIM(f"    git unavailable: {exc}"))
+        return None
+
+
+def _large_note_git(files: list) -> list:
+    st = {k: sum(1 for f in files if f["status"] == k) for k in ("added", "removed", "modified")}
+    with_patch = sum(1 for f in files if f.get("patch"))
+    return [f"GitHub's API gave no complete file list for this commit; it was analysed locally with git: "
+            f"{len(files)} files changed ({st['added']} added, {st['removed']} removed, {st['modified']} modified)",
+            f"diffs read for {with_patch} files (most relevant first, cap DATAMINE_GIT_MAX_PATCHES={GIT_MAX_PATCHES}); "
+            "the rest are only counted"]
+
+
+LARGE_WARNING_RAW = [
+    "GitHub's API gave no complete file list for this commit (the diff is too large), so this "
+    "analysis only covers a few key files (version, game settings, texts)",
+    "vehicles, weapons, shop and BR changes are NOT analysed: read the changelog gist or the commit page "
+    "(install git to analyse such commits fully)"]
+
+# Small / medium files that are diffed locally (raw download of both revisions) when GitHub's API
+# returns no file list for a huge commit.
+LARGE_FALLBACK_FILES = (
+    "version",
+    "char.vromfs.bin_u/config/game_settings.blkx",
+    "lang.vromfs.bin_u/lang/ui.csv", "lang.vromfs.bin_u/lang/menu.csv",
+    "lang.vromfs.bin_u/lang/inf.csv", "lang.vromfs.bin_u/lang/units.csv",
+    "lang.vromfs.bin_u/lang/missions_objectives.csv", "lang.vromfs.bin_u/lang/missions_versus.csv",
+    "lang.vromfs.bin_u/lang/unlocks_achievements.csv",
+    "regional-lang.vromfs.bin_u/lang/special_events.csv",
+    "regional-lang.vromfs.bin_u/lang/regional_trophies.csv",
+)
+
+
+def _local_unified_diff(old: list, new: list) -> str:
+    """`diff -U3` on two line lists, without the ---/+++ header (same shape as a GitHub patch)."""
+    with tempfile.TemporaryDirectory() as tmp:
+        a, b = Path(tmp, "a"), Path(tmp, "b")
+        a.write_text("\n".join(old) + "\n", encoding="utf-8")   # trailing newline: no bogus last-line diff
+        b.write_text("\n".join(new) + "\n", encoding="utf-8")
+        try:
+            res = subprocess.run(["diff", "-U3", str(a), str(b)], capture_output=True, text=True, timeout=90)
+            text = res.stdout
+        except (OSError, subprocess.SubprocessError):
+            import difflib
+            text = "\n".join(difflib.unified_diff(old, new, n=3, lineterm=""))
+    return "\n".join(text.splitlines()[2:]) if text.startswith("---") else text
+
+
+def fallback_files(sha: str, parent_sha: str) -> list:
+    """GitHub-API-shaped file entries for LARGE_FALLBACK_FILES that differ between parent and sha."""
+    out = []
+    for path in LARGE_FALLBACK_FILES:
+        new, old = raw_lines(sha, path), raw_lines(parent_sha, path)
+        if new is None and old is None:
+            continue
+        if old is None:
+            status, old = "added", []
+        elif new is None:
+            status, new = "removed", []
+        elif old == new:
+            continue
+        else:
+            status = "modified"
+        patch = _local_unified_diff(old, new)
+        if not patch:
+            continue
+        adds = sum(1 for l in patch.splitlines() if l.startswith("+") and not l.startswith("+++"))
+        dels = sum(1 for l in patch.splitlines() if l.startswith("-") and not l.startswith("---"))
+        out.append({"filename": path, "status": status, "additions": adds, "deletions": dels,
+                    "changes": adds + dels, "patch": patch})
+    return out
+
+
+LOCAL_DIFF_MAX_FILES = 40       # at most this many omitted diffs are rebuilt per commit (2 downloads each)
+LOCAL_DIFF_MAX_LINES = 30000    # ... and only for files whose change is not absurdly big
+
+
+def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
+    """GitHub leaves out the patch of very large changes. For the files that matter (vehicle models,
+    unlocks, texts, shop...) download both revisions and diff them here, so the usual analysis applies.
+    Smallest changes first, vehicles before the rest. Returns how many patches were rebuilt."""
+    if not parent_sha:
+        return 0
+    cand = [f for f in files
+            if not f.get("patch") and f.get("status") == "modified"
+            and DETAIL_PATH_RE.search(f["path"]) and f["path"] != "version"
+            and 0 < (f.get("changes") or 0) <= LOCAL_DIFF_MAX_LINES]
+    cand.sort(key=lambda f: (not VEHICLE_FILE_RE.match(f["path"]), f.get("changes") or 0))
+    done = 0
+    for f in cand[:LOCAL_DIFF_MAX_FILES]:
+        new, old = raw_lines(sha, f["path"]), raw_lines(parent_sha, f["path"])
+        if new is None or old is None:
+            continue
+        patch = _local_unified_diff(old, new)
+        if patch:
+            f["patch"] = patch
+            done += 1
+    return done
+
+
+def _paged_files(url_base: str) -> list:
+    files, page = [], 0
+    while page < FILES_MAX_PAGES:
+        page += 1
+        data = github_get(f"{url_base}per_page={FILES_PER_PAGE}&page={page}")
+        got = (data or {}).get("files") if isinstance(data, dict) else None
+        if not got:
+            break
+        files.extend(got)
+        if len(got) < FILES_PER_PAGE:
+            break
+    return files
+
+
+def fetch_commit_full(ref: str):
+    """Commit JSON with the COMPLETE file list. GitHub returns at most 300 files per
+    response (a big update commit has 1000+), the rest comes with ?page=2,3...
+    Returns None if the first page fails; if a later page fails, what was
+    gathered is kept (so a big update is still analysed, partially)."""
+    data = github_get(f"{API_BASE}/commits/{ref}?per_page={FILES_PER_PAGE}&page=1")
+    if not isinstance(data, dict):
+        return None
+    files = list(data.get("files", []))
+    parents = data.get("parents") or []
+    if not files and parents:
+        # GitHub gives no file list (and stats 0) when the diff is too large for the API: try the
+        # compare endpoint, then diff a few key files ourselves from the raw revisions.
+        psha = parents[0].get("sha") if isinstance(parents[0], dict) else parents[0]
+        print(YELLOW("  ⚠ GitHub returned no file list for this commit (diff too large?) — trying the compare endpoint."))
+        full_sha = data.get("sha") or ref
+        files = _paged_files(f"{API_BASE}/compare/{psha}...{full_sha}?")
+        if not files:
+            files = git_commit_files(full_sha, psha) or []
+            if files:
+                print(YELLOW(f"  ⚠ no file list from GitHub — analysed with git instead: {len(files)} files."))
+                LARGE_COMMITS[full_sha] = _large_note_git(files)
+            else:
+                files = fallback_files(full_sha, psha)
+                print(YELLOW(f"  ⚠ still nothing: analysing {len(files)} key file(s) from the raw revisions only."))
+                LARGE_COMMITS[full_sha] = LARGE_WARNING_RAW
+        data["files"] = files
+        return data
+    page = 1
+    while len(data.get("files", [])) >= FILES_PER_PAGE and page < FILES_MAX_PAGES:
+        page += 1
+        nxt = github_get(f"{API_BASE}/commits/{ref}?per_page={FILES_PER_PAGE}&page={page}")
+        if not isinstance(nxt, dict) or not nxt.get("files"):
+            print(YELLOW(f"  ⚠ page {page} of the file list failed — continuing with {len(files)} files."))
+            break
+        files.extend(nxt["files"])
+        if len(nxt["files"]) < FILES_PER_PAGE:
+            break
+    data["files"] = files
+    if len(files) >= FILES_PER_PAGE * FILES_MAX_PAGES and parents:
+        # GitHub stops at 3000 files per commit: get the whole list with git
+        psha = parents[0].get("sha") if isinstance(parents[0], dict) else parents[0]
+        more = git_commit_files(data.get("sha") or ref, psha)
+        if more and len(more) > len(files):
+            print(YELLOW(f"  ⚠ GitHub capped the list at {len(files)} files — {len(more)} files found with git."))
+            data["files"] = more
+            LARGE_COMMITS[data.get("sha") or ref] = _large_note_git(more)
+            return data
+    if page > 1:
+        print(DIM(f"  file list: {len(files)} files over {page} page(s)."))
+    return data
+
+
+def commit_files(data) -> tuple[list | None, bool, str | None]:
+    """Same result as fetch_commit_details, from an already downloaded commit JSON."""
+    if not isinstance(data, dict):
+        return None, False, None
+    parents = data.get("parents") or []
+    parent_sha = parents[0].get("sha") if parents else None
+    files = data.get("files", [])
+    truncated = len(files) >= FILES_PER_PAGE * FILES_MAX_PAGES  # GitHub caps a commit at 3000 files
+    out = []
+    for f in files:
+        entry = {"path": f["filename"], "status": f["status"], "changes": f.get("changes", 0),
+                 "additions": f.get("additions", 0), "deletions": f.get("deletions", 0)}
+        if f.get("patch") and (SHOP_PATCH_PATH_RE.search(f["filename"])
+                               or DETAIL_PATH_RE.search(f["filename"])):
+            entry["patch"] = f["patch"]
+        out.append(entry)
+    return out, truncated, parent_sha
+
+
+def fetch_raw_json(ref: str, path: str):
+    """Download a repo file at a given commit/ref and parse it as JSON (None on failure)."""
+    url = f"https://raw.githubusercontent.com/{REPO}/{ref}/{path}"
+    try:
+        resp = requests.get(url, headers=HEADERS, timeout=RAW_TIMEOUT)
+        resp.raise_for_status()
+        return resp.json()
+    except (requests.RequestException, ValueError) as exc:
+        print(DIM(f"    raw fetch failed: {path}@{ref[:8]} ({exc})"))
+        return None
+
+
+def download_images(commit_sha: str, paths: list) -> tuple[int, int]:
+    """
+    Download ALL changed images (added AND modified) into
+    PICS_DIR/<short-sha>/<relative path>. Returns (ok, failed).
+    Existing files count as ok.
+    """
+    if not paths:
+        return 0, 0
+    dest_root = PICS_DIR / commit_sha[:8]
+    ok = failed = 0
+    for path in paths:
+        if not re.search(r"\.(jpg|jpeg|png|webp|gif|avif|dds)$", path, re.IGNORECASE):
+            continue
+        dest = dest_root / path
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        if dest.exists():
+            ok += 1
+            continue
+        try:
+            resp = requests.get(f"{RAW_BASE}/{path}", headers=HEADERS, timeout=HTTP_TIMEOUT)
+            resp.raise_for_status()
+            dest.write_bytes(resp.content)
+            ok += 1
+        except requests.RequestException as exc:
+            print(DIM(f"    download failed: {path} ({exc})"))
+            failed += 1
+    return ok, failed
+
+
+def collect_attachments(commit_sha: str) -> list[Path]:
+    """
+    Scan the commit's local image folder (wt_pics/<sha8>/) and pick up to
+    MAX_DISCORD_IMAGES displayable images under MAX_DISCORD_BYTES —
+    including files downloaded by previous runs.
+    """
+    dest_root = PICS_DIR / commit_sha[:8]
+    if not dest_root.exists():
+        return []
+
+    candidates = [p for p in dest_root.rglob("*") if p.is_file() and IMAGE_EXT_RE.search(p.name)]
+    # DDS textures don't render in Discord — excluded via IMAGE_EXT_RE above.
+
+    def score(p: Path):
+        rel = str(p.relative_to(dest_root))
+        return (0 if PRIORITY_IMAGE_RE.search(rel) else 1, -p.stat().st_size)
+
+    chosen, total = [], 0
+    for p in sorted(candidates, key=score):
+        if len(chosen) >= MAX_DISCORD_IMAGES:
+            break
+        try:
+            size = p.stat().st_size
+        except OSError:
+            continue
+        if total + size > MAX_DISCORD_BYTES:
+            continue
+        chosen.append(p)
+        total += size
+    return chosen
+
+
+# --------------------------------------------------------------------------- #
+# Discord webhook                                                             #
+# --------------------------------------------------------------------------- #
+
+EMBED_COLORS = {
+    "normal": 0x6D4AFF,   # Proton purple
+    "big":    0xFF5555,   # red when a big deal vehicle is spotted
+}
+
+
+EMBED_TOTAL_MAX = 5800   # Discord hard limit is 6000 characters over title+description+fields+footer
+
+
+def _embed_size(embed: dict) -> int:
+    n = len(embed.get("title", "")) + len(embed.get("description", "")) \
+        + len(embed.get("footer", {}).get("text", ""))
+    return n + sum(len(f["name"]) + len(f["value"]) for f in embed.get("fields", []))
+
+
+def fit_embed(embed: dict, note_full: bool = False) -> None:
+    """Shrink an embed in place until it fits Discord's limits: long field values are cut
+    first, then trailing fields are dropped."""
+    fields = embed.get("fields", [])
+    for f in fields:
+        f["value"] = f["value"][:1024] or "—"
+        f["name"] = f["name"][:256]
+    if _embed_size(embed) <= EMBED_TOTAL_MAX:
+        return
+    for cap in (700, 450, 300):
+        for f in fields:
+            if len(f["value"]) > cap:
+                f["value"] = f["value"][:cap - 1].rstrip() + "…"
+        if _embed_size(embed) <= EMBED_TOTAL_MAX:
+            break
+    dropped = 0
+    while fields and _embed_size(embed) > EMBED_TOTAL_MAX - 120:
+        fields.pop()
+        dropped += 1
+    if dropped or note_full:
+        fields.append({"name": "…", "inline": False,
+                       "value": (f"{dropped} more section(s) not shown — " if dropped else "")
+                                + "full analysis in the attached analysis_*.md file"})
+
+
+def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals: list,
+                       truncated: bool, attachments: list[Path],
+                       shop_details: dict | None = None, details: dict | None = None) -> bool:
+    """Post one rich embed per interesting commit. Returns True on success."""
+    fields = []
+    for category, entries in found.items():
+        names_extract = EXTRACTORS.get(category)
+        names = names_extract(entries) if names_extract else []
+        value = ""
+        if names:
+            value += "**" + ", ".join(names[:10]) + "**"
+            if len(names) > 10:
+                value += f" (+{len(names) - 10} more)"
+            value += "\n"
+        marks = [f"`{STATUS_MARK.get(st, '?')} {p.split('/')[-1]}`" for st, p in entries[:6]]
+        value += "\n".join(marks)
+        if len(entries) > 6:
+            value += f"\n*+{len(entries) - 6} more files*"
+        fields.append({"name": f"{category} ({len(entries)})", "value": value[:1024] or "—", "inline": False})
+
+    # Detailed shop entries (parsed from the wpcost/shop diff), shown FIRST.
+    if shop_details:
+        chunks, total_entries = [], 0
+        for path, parsed in shop_details.items():
+            lines, total = format_shop_entries(parsed, limit=15)
+            total_entries += total
+            if lines:
+                chunks.append(f"**{path.split('/')[-1]}**\n" + "\n".join(lines))
+        if chunks:
+            value = "\n".join(chunks)[:1024]
+            noun = "entry" if total_entries == 1 else "entries"
+            fields.insert(0, {"name": f"🛒 Shop details ({total_entries} {noun})",
+                              "value": value, "inline": False})
+
+    # Battle rating changes (old -> new), shown before everything else.
+    br_lines = collect_br_changes(shop_details)
+    if br_lines:
+        value = "\n".join(br_lines[:15])
+        if len(br_lines) > 15:
+            value += f"\n*+{len(br_lines) - 15} more*"
+        fields.insert(0, {"name": f"📈 BR changes ({len(br_lines)})",
+                          "value": value[:1024], "inline": False})
+
+    if details:
+        shown = [(k, v) for k, v in details.items() if k not in ("__br__", "__new__", "__revert__")][:6]
+        for subj, notes in reversed(shown):
+            val = "\n".join("• " + n for n in notes[:8])
+            if len(notes) > 8:
+                val += f"\n*+{len(notes) - 8} more*"
+            fields.insert(0, {"name": f"🔬 {subj}"[:256], "value": val[:1024], "inline": False})
+        for key, title in (("__br__", "📈 BR changes (detailed)"), ("__new__", "🆕 New vehicle(s)"),
+                           ("__revert__", "↩ Revert detected")):
+            if details.get(key):
+                fields.insert(0, {"name": title, "value": "\n".join(details[key])[:1024], "inline": False})
+        fields = fields[:25]
+
+    description = commit["message"][:300]
+    if vehicle_names:
+        description += "\n\n**Vehicles:** " + ", ".join(vehicle_names[:12])
+    if big_deals:
+        description += "\n\n🔥 **Interesting names:** " + ", ".join(big_deals[:10])
+    if truncated:
+        description += "\n\n⚠ *File list truncated by GitHub API (3000-file cap, major update — partially analyzed)*"
+    n_img = len(found.get("NEW IMAGE", [])) + len(found.get("CHANGED IMAGE", []))
+    if n_img > len(attachments):
+        description += f"\n\n🖼 +{n_img - len(attachments)} more changed image(s) (local copies in wt_pics)"
+
+    embed = {
+        "title": f"📦 Datamine commit {commit['sha'][:8]}",
+        "url": commit["url"],
+        "description": description[:4096],
+        "color": EMBED_COLORS["big"] if big_deals else EMBED_COLORS["normal"],
+        "fields": fields[:25],
+        "footer": {"text": f"{REPO} • by {commit['author']}"},
+        "timestamp": commit["date"] or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if attachments:
+        embed["image"] = {"url": f"attachment://{attachments[0].name}"}
+
+    # Discord rejects an embed above 6000 characters in total: trim fields, and ship the
+    # complete analysis as a markdown attachment instead (nothing is lost).
+    md_bytes = b""
+    if details:
+        md_bytes = format_detail_markdown(details, None).encode("utf-8")
+    fit_embed(embed, note_full=bool(md_bytes))
+
+    payload = {"username": "WT Datamine Watch", "embeds": [embed]}
+
+    def build_files():
+        files = []
+        for i, p in enumerate(attachments):
+            mime = "image/png" if p.suffix.lower() == ".png" else \
+                   "image/webp" if p.suffix.lower() == ".webp" else \
+                   "image/gif" if p.suffix.lower() == ".gif" else "image/jpeg"
+            files.append((f"files[{i}]", (p.name, p.read_bytes(), mime)))
+        if md_bytes:
+            files.append((f"files[{len(attachments)}]",
+                          (f"analysis_{commit['sha'][:8]}.md", md_bytes, "text/markdown")))
+        return files
+
+    def post():
+        if attachments or md_bytes:
+            return requests.post(DISCORD_WEBHOOK_URL, data={"payload_json": json.dumps(payload)},
+                                 files=build_files(), timeout=HTTP_TIMEOUT)
+        return requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=HTTP_TIMEOUT)
+
+    try:
+        resp = post()
+        if resp.status_code == 429:
+            retry = resp.json().get("retry_after", 2)
+            time.sleep(float(retry))
+            resp = post()
+        if resp.status_code not in (200, 204):
+            print(RED(f"  Discord webhook failed ({resp.status_code}): {resp.text[:200]}"))
+            return False
+        return True
+    except requests.RequestException as exc:
+        print(RED(f"  Discord webhook unreachable: {exc}"))
+        return False
+    except OSError as exc:
+        print(RED(f"  Could not read image for Discord: {exc}"))
+        return False
+
+
+# --------------------------------------------------------------------------- #
+# State: last anchor + alerted-commits ledger (anti-duplicate)                #
+# --------------------------------------------------------------------------- #
+
+def load_state() -> dict:
+    """State = {"last_sha": str|None, "alerted": [sha, ...]}"""
+    if STATE_FILE.exists():
+        try:
+            data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                data.setdefault("alerted", [])
+                return data
+        except (json.JSONDecodeError, OSError):
+            pass
+    return {"last_sha": None, "alerted": []}
+
+
+def save_state(last_sha: str | None, alerted: list) -> None:
+    STATE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    # Keep only the newest LEDGER_MAX entries.
+    alerted = alerted[-LEDGER_MAX:]
+    STATE_FILE.write_text(json.dumps(
+        {"last_sha": last_sha, "alerted": alerted, "updated": time.strftime("%Y-%m-%dT%H:%M:%S")}
+    ))
+
+
+# --------------------------------------------------------------------------- #
+# Detail extraction                                                           #
+# --------------------------------------------------------------------------- #
+
+def classify_changes(files: list) -> dict:
+    """Group interesting files per category, keeping status and path.
+    A file can match several categories (e.g. '_event.blkx' + flightmodel);
+    the first match wins, except EVENT VEHICLE which is checked first."""
+    found: dict[str, list] = {}
+    for f in files:
+        path = f["path"]
+        if f["status"] not in ("added", "modified", "renamed"):
+            continue
+        matched = False
+        for category, pattern in INTERESTING_PATTERNS.items():
+            if re.search(pattern, path):
+                found.setdefault(category, []).append((f["status"], path))
+                matched = True
+                break
+        if not matched and re.search(r"_event\.blkx?$", path):
+            found.setdefault("EVENT VEHICLE", []).append((f["status"], path))
+    return found
+
+
+def normalize_categories(found: dict) -> dict:
+    """
+    Rename NEW* categories when nothing was actually ADDED:
+    '~ su_25tm.blkx' is a change to an existing vehicle (Su-25TM is already
+    in game), not a new vehicle. Statuses drive the wording:
+      - only 'renamed'            -> RENAMED ...
+      - otherwise without 'added' -> CHANGED ...
+      - mixed added+modified      -> NEW+CHANGED ...
+    """
+    out: dict[str, list] = {}
+    for category, entries in found.items():
+        statuses = {st for st, _ in entries}
+        if category.startswith("NEW"):
+            if "added" not in statuses:
+                if statuses == {"renamed"}:
+                    category = category.replace("NEW ", "RENAMED ", 1)
+                else:
+                    category = category.replace("NEW ", "CHANGED ", 1)
+            elif statuses != {"added"}:
+                category = category.replace("NEW ", "NEW+CHANGED ", 1)
+        out.setdefault(category, []).extend(entries)
+    return out
+
+
+def extract_vehicle_names(paths: list) -> list:
+    names = set()
+    for _, p in paths:
+        m = re.search(r"aces\.vromfs\.bin_u/(?:units|tankmodels)/([^/]+)/?", p)
+        if not m:
+            m = re.search(r"aces\.vromfs\.bin_u/gamedata/(?:flightmodels|groundmodels)/([^/]+?)\.blkx?$", p)
+        if m:
+            names.add(m.group(1))
+    return sorted(names)
+
+
+def extract_weapon_names(paths: list) -> list:
+    names = set()
+    for _, p in paths:
+        m = re.search(r"gamedata/weapons/[^/]+/([^/]+?)(?:\.blkx?)?$", p)
+        if m:
+            names.add(m.group(1))
+    return sorted(names)
+
+
+def extract_lang_names(paths: list) -> list:
+    names = set()
+    for _, p in paths:
+        m = re.search(r"lang/\d+/([^/]+)$", p)
+        if m:
+            names.add(m.group(1))
+    return sorted(names)
+
+
+def image_group(path: str) -> str:
+    """Guess what kind of visual this is from its folder."""
+    if re.search(r"useriface/(loading|loadingscreens)", path):
+        return "loading screen"
+    if re.search(r"icons/(shop|market|inventory)", path):
+        return "shop/market icon"
+    if "vehiclemarks" in path or "emblems" in path or "decals" in path:
+        return "skin/marking"
+    if "hangar" in path or "preview" in path:
+        return "hangar preview"
+    if "changelog" in path or "release" in path:
+        return "changelog art"
+    return "misc art"
+
+
+EXTRACTORS = {
+    "NEW VEHICLE (flight model)": extract_vehicle_names,
+    "NEW VEHICLE (tank model)":   extract_vehicle_names,
+    "CHANGED VEHICLE (flight model)": extract_vehicle_names,
+    "NEW+CHANGED VEHICLE (flight model)": extract_vehicle_names,
+    "RENAMED VEHICLE (flight model)": extract_vehicle_names,
+    "CHANGED VEHICLE (tank model)":   extract_vehicle_names,
+    "NEW+CHANGED VEHICLE (tank model)": extract_vehicle_names,
+    "RENAMED VEHICLE (tank model)":   extract_vehicle_names,
+    "EVENT VEHICLE":              extract_vehicle_names,
+    "SHOP ENTRY (wpcost)":        extract_vehicle_names,
+    "NEW WEAPON":                 extract_weapon_names,
+    "CHANGED WEAPON":             extract_weapon_names,
+    "NEW+CHANGED WEAPON":         extract_weapon_names,
+    "RENAMED WEAPON":             extract_weapon_names,
+    "LOCALIZATION HINT":          extract_lang_names,
+}
+
+
+def category_is_vehicle(category: str) -> bool:
+    return "VEHICLE" in category
+
+
+# --------------------------------------------------------------------------- #
+# Shop entry diff parsing (wpcost.blkx / shop.blkx)                           #
+# --------------------------------------------------------------------------- #
+
+def _is_tracked_attr(name: str) -> bool:
+    return name in SHOP_DETAIL_ATTRS or bool(BR_ATTR_RE.match(name))
+
+
+def parse_shop_patch(patch: str, resolve=None) -> dict:
+    """
+    Parse the unified diff of a shop file into per-entry changes.
+    Heuristic: an entry starts at a line like '"key": {' indented <= 2 spaces
+    (top level of the dump). The header can be an added (+), removed (-) or
+    CONTEXT (space) line: for a MODIFIED entry it is usually context, and we
+    must still pick it up so the following +/- lines are attributed to the
+    right vehicle. Following +/- lines whose key is tracked (shop attributes
+    or economicRank*) are attached to that entry until the next one.
+    Returns {key: {"added": bool, "removed": bool, "changes": [(sign, attr, val), ...]}}
+    """
+    if resolve:                      # wpcost: ignore misaligned big insertions
+        patch = drop_big_insertions(patch)
+    entries: dict[str, dict] = {}
+    current: str | None = None
+    ln = 0   # line number in the NEW file (lets `resolve(ln)` find the owning entry)
+
+    for line in patch.splitlines():
+        if line.startswith("@@"):
+            current = None          # new hunk: its entry header may be out of view
+            hm = re.search(r"\+(\d+)", line)
+            ln = int(hm.group(1)) - 1 if hm else 0
+            continue
+        if not line or line[0] not in "+- ":
+            continue
+        sign, body = line[0], line[1:]
+        if sign != "-":
+            ln += 1
+
+        m = re.match(r'^(\s*)"([\w.\- ]+)":\s*\{', body)
+        if m and len(m.group(1)) <= 2:
+            current = m.group(2)
+            ent = entries.setdefault(current, {"added": False, "removed": False, "changes": []})
+            if sign == "+":
+                ent["added"] = True
+            elif sign == "-":
+                ent["removed"] = True
+            continue
+
+        if sign in "+-":
+            m2 = re.match(r'^\s*"([\w.\-]+)":\s*"?([^",}\s][^",}]*)"?', body)
+            if m2 and _is_tracked_attr(m2.group(1)):
+                if current is None and resolve and len(body) - len(body.lstrip()) == 4:
+                    # entry header is outside the hunk: look it up in the full file
+                    current = resolve(ln if sign == "+" else max(ln, 1))
+                    if current:
+                        entries.setdefault(current, {"added": False, "removed": False, "changes": []})
+                if current:
+                    entries[current]["changes"].append((sign, m2.group(1), m2.group(2).strip()))
+
+    return entries
+
+
+def extract_shop_details(patches: dict, resolve=None) -> dict:
+    """{path: parsed_entries} for every shop file whose patch was captured."""
+    out = {}
+    for path, patch in patches.items():
+        if not patch:
+            continue
+        parsed = parse_shop_patch(patch, resolve if WPCOST_PATH_RE.search(path) else None)
+        if parsed:
+            out[path] = parsed
+    return out
+
+
+def _attr_str(value) -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    return str(value)
+
+
+def diff_shop_versions(old: dict, new: dict) -> dict:
+    """
+    Compare two parsed wpcost files (top level = {vehicle: {attr: value}}) and
+    return the SAME structure as parse_shop_patch:
+    {key: {"added": bool, "removed": bool, "changes": [(sign, attr, val), ...]}}
+    Only tracked attributes (shop attrs + economicRank*) with scalar values count.
+    """
+    def tracked(block: dict) -> dict:
+        return {a: v for a, v in block.items()
+                if _is_tracked_attr(a) and not isinstance(v, (dict, list))}
+
+    out: dict[str, dict] = {}
+    for key in sorted(set(old) | set(new)):
+        o = old.get(key) if isinstance(old.get(key), dict) else None
+        n = new.get(key) if isinstance(new.get(key), dict) else None
+        if o is None and n is None:
+            continue
+        ent = {"added": o is None, "removed": n is None, "changes": []}
+        if o is None:
+            ent["changes"] = [("+", a, _attr_str(v)) for a, v in tracked(n).items()]
+        elif n is None:
+            ent["changes"] = [("-", a, _attr_str(v)) for a, v in tracked(o).items()]
+        else:
+            to, tn = tracked(o), tracked(n)
+            for a in sorted(set(to) | set(tn)):
+                if to.get(a) == tn.get(a):
+                    continue
+                if a in to:
+                    ent["changes"].append(("-", a, _attr_str(to[a])))
+                if a in tn:
+                    ent["changes"].append(("+", a, _attr_str(tn[a])))
+            if not ent["changes"]:
+                continue
+        out[key] = ent
+    return out
+
+
+def diff_wpcost_via_raw(path: str, parent_sha: str, sha: str) -> dict:
+    """Fallback for a missing patch: download wpcost at parent and at the commit, compare."""
+    new = fetch_raw_json(sha, path)
+    if not isinstance(new, dict):
+        return {}
+    old = fetch_raw_json(parent_sha, path)
+    if not isinstance(old, dict):
+        return {}
+    return diff_shop_versions(old, new)
+
+
+def _pick_attr(values: list) -> tuple[str, bool]:
+    """From [(sign, val), ...] pick the current (+) value; flag an old->new change."""
+    plus = [v for s, v in values if s == "+"]
+    minus = [v for s, v in values if s == "-"]
+    val = plus[-1] if plus else (minus[-1] if minus else "")
+    changed = bool(plus and minus and plus[-1] != minus[-1])
+    return val, changed
+
+
+def format_country(raw: str) -> str:
+    m = re.fullmatch(r"country_(\w+)", raw)
+    return m.group(1).upper() if m else raw
+
+
+# ---- Battle rating helpers ------------------------------------------------ #
+
+def economic_rank_to_br(raw: str) -> str:
+    try:
+        return f"{int(float(raw)) / 3 + 1:.1f}"
+    except ValueError:
+        return raw
+
+
+def br_mode_label(attr: str) -> str:
+    """economicRankTankHistorical -> 'Ground RB', economicRankArcade -> 'Air AB' ..."""
+    domain = "Ground" if "Tank" in attr else "Naval" if "Ship" in attr else "Air"
+    for key, label in BR_MODE_LABELS:
+        if key in attr:
+            return f"{domain} {label}"
+    return attr[len("economicRank"):] or "BR"
+
+
+def br_changes(ent: dict) -> list:
+    """[(mode, old_br|None, new_br)] for modes whose BR differs.
+    old_br is None when the value only appears as an addition (new entry)."""
+    attr_map: dict[str, list] = {}
+    for s, n, v in ent["changes"]:
+        if BR_ATTR_RE.match(n):
+            attr_map.setdefault(n, []).append((s, v))
+    out = []
+    for n, vals in attr_map.items():
+        plus = [v for s, v in vals if s == "+"]
+        minus = [v for s, v in vals if s == "-"]
+        if not plus:
+            continue
+        new = economic_rank_to_br(plus[-1])
+        old = economic_rank_to_br(minus[0]) if minus else None
+        if old != new:
+            out.append((br_mode_label(n), old, new))
+    order = {lab: i for i, (lab, _) in enumerate(BR_MODES)}
+    out.sort(key=lambda t: order.get(t[0], 9))
+    return out
+
+
+def format_br(changes: list) -> str:
+    """'BR 9.7→10.0 (AB/RB/SB)' if identical everywhere, else 'AB 9.0→9.3 · RB 9.7→10.0'."""
+    if not changes:
+        return ""
+    fmt = lambda o, n: f"{o}→{n}" if o else n
+    pairs = {(o, n) for _, o, n in changes}
+    if len(pairs) == 1 and len(changes) > 1:
+        o, n = next(iter(pairs))
+        return f"BR {fmt(o, n)} ({'/'.join(l for l, _, _ in changes)})"
+    return " · ".join(f"{l} {fmt(o, n)}" for l, o, n in changes)
+
+
+def collect_br_changes(shop_details: dict | None) -> list:
+    """One line per vehicle whose BR really changed (old -> new)."""
+    lines = []
+    for parsed in (shop_details or {}).values():
+        for key, ent in parsed.items():
+            ch = [c for c in br_changes(ent) if c[1] is not None]
+            if not ch:
+                continue
+            try:
+                up = any(float(n) > float(o) for _, o, n in ch)
+                down = any(float(n) < float(o) for _, o, n in ch)
+            except ValueError:
+                up = down = False
+            arrow = "🔼" if up and not down else "🔽" if down and not up else "↕"
+            lines.append(f"{arrow} {key} — {format_br(ch)}")
+    return lines
+
+
+def format_shop_entries(parsed: dict, limit: int = SHOP_DISPLAY_MAX) -> tuple[list, int]:
+    """
+    Human-readable lines for parsed shop entries:
+      + su_25tm — USSR, rank 7, BR 10.0, event: winter_event   ✨NEW
+      ~ ju_88g_1_mistel — rank 3->4, BR 3.7→4.0               (modified)
+      - old_boat — REMOVED
+    Returns (lines (capped at limit), total).
+    """
+    lines = []
+    for key, ent in parsed.items():
+        if not (ent["added"] or ent["removed"] or ent["changes"]):
+            continue
+        attr_map: dict[str, list] = {}
+        for s, n, v in ent["changes"]:
+            attr_map.setdefault(n, []).append((s, v))
+
+        bits = []
+        if "country" in attr_map:
+            val, _ = _pick_attr(attr_map["country"])
+            bits.append(format_country(val))
+        if "rank" in attr_map:
+            val, ch = _pick_attr(attr_map["rank"])
+            bits.append(f"rank {val}" + (f" (was {attr_map['rank'][0][1]})" if ch else ""))
+        br_txt = format_br(br_changes(ent))
+        if br_txt:
+            bits.append(br_txt)
+        if "event" in attr_map:
+            val, _ = _pick_attr(attr_map["event"])
+            bits.append(f"event: {val}")
+        if "eventLabelId" in attr_map:
+            val, _ = _pick_attr(attr_map["eventLabelId"])
+            bits.append(f"label: {val}")
+        if "gift" in attr_map:
+            val, _ = _pick_attr(attr_map["gift"])
+            bits.append(f"gift: {val}")
+        if "costGold" in attr_map:
+            val, _ = _pick_attr(attr_map["costGold"])
+            bits.append(f"{val} GE")
+        elif "cost" in attr_map:
+            val, _ = _pick_attr(attr_map["cost"])
+            bits.append(f"{val} SL")
+        if "showOnlyWhenBought" in attr_map:
+            val, _ = _pick_attr(attr_map["showOnlyWhenBought"])
+            bits.append("hidden-until-bought" if val.lower() == "true" else "made visible")
+
+        meta = ", ".join(b for b in bits if b)
+        if ent["added"] and not ent["removed"]:
+            mark, suffix = "+", " ✨NEW"
+        elif ent["removed"] and not ent["added"]:
+            mark, suffix = "-", " ❌REMOVED"
+        else:
+            mark, suffix = "~", ""
+        line = f"{mark} {key}" + (f" — {meta}" if meta else "") + suffix
+        lines.append(line)
+
+    total = len(lines)
+    return lines[:limit], total
+
+
+# --------------------------------------------------------------------------- #
+# Terminal rendering (Discord-embed style)                                    #
+# --------------------------------------------------------------------------- #
+
+def visible_len(s: str) -> int:
+    """Length of a string ignoring ANSI escape sequences (incl. OSC 8)."""
+    cleaned = re.sub(r"\033\[[0-9;]*m", "", s)
+    cleaned = re.sub(r"\033\]8;;[^\033]*\033\\|\033\]8;;\033\\", "", cleaned)
+    return len(cleaned)
+
+
+def render_alert(commit: dict, found: dict, shop_details: dict | None = None) -> tuple[list, list, list]:
+    """Render one commit box; returns (changed image paths, vehicle names, big deals)."""
+    inner_lines = []
+
+    all_vehicle_names = set()
+    big_deals = []
+    changed_images = []
+
+    # Battle rating changes first: that is what people look for.
+    br_lines = collect_br_changes(shop_details)
+    if br_lines:
+        inner_lines.append((BOLD(YELLOW("BR CHANGES")), f"({len(br_lines)})"))
+        for l in br_lines[:20]:
+            inner_lines.append((CYAN("  " + l), ""))
+        if len(br_lines) > 20:
+            inner_lines.append((DIM(f"    +{len(br_lines) - 20} more"), ""))
+
+    for category, entries in found.items():
+        ext = EXTRACTORS.get(category)
+        names = ext(entries) if ext else []
+        if category_is_vehicle(category):
+            all_vehicle_names.update(names)
+            big_deals += [n for n in names if BIG_DEAL_RE.search(n)]
+
+        if "IMAGE" in category:
+            groups: dict[str, list] = {}
+            for st, p in entries:
+                groups.setdefault(image_group(p), []).append((st, p))
+            for grp, imgs in sorted(groups.items()):
+                added = sum(1 for st, _ in imgs if st == "added")
+                inner_lines.append((BOLD(GREEN(f"IMAGE — {grp}")), f"({len(imgs)} files, {added} new)"))
+                for st, p in imgs[:4]:
+                    raw = f"{RAW_BASE}/{p}"
+                    mark = STATUS_MARK.get(st, "?")
+                    line = github_link(f"  {mark} {p}", raw)
+                    inner_lines.append((line, ""))
+                if len(imgs) > 4:
+                    inner_lines.append((DIM(f"    +{len(imgs) - 4} more images"), ""))
+                changed_images += [p for _, p in imgs]
+        else:
+            inner_lines.append((BOLD(YELLOW(category)), f"({len(entries)} files)"))
+            if names:
+                shown = ", ".join(names[:8]) + (f", +{len(names) - 8} more" if len(names) > 8 else "")
+                inner_lines.append((CYAN(shown), ""))
+            for st, p in entries[:4]:
+                mark = STATUS_MARK.get(st, "?")
+                line = github_link(f"  {mark} {p}", f"{RAW_BASE}/{p}")
+                inner_lines.append((line, ""))
+            if len(entries) > 4:
+                inner_lines.append((DIM(f"    +{len(entries) - 4} more"), ""))
+
+            # Detailed shop entries parsed from the file's diff.
+            if SHOP_PATCH_PATH_RE.search(entries[0][1]):
+                matched = {p: shop_details[p] for _, p in entries
+                           if shop_details and p in shop_details}
+                if matched:
+                    for p, parsed in matched.items():
+                        lines, total = format_shop_entries(parsed)
+                        if not lines:
+                            continue
+                        inner_lines.append((DIM(f"    ▼ entries in {p.split('/')[-1]}"), ""))
+                        for l in lines:
+                            color = GREEN if l.startswith("+") else (RED if l.startswith("-") else CYAN)
+                            inner_lines.append((color("    " + l), ""))
+                        if total > len(lines):
+                            inner_lines.append((DIM(f"    +{total - len(lines)} more entries"), ""))
+                else:
+                    inner_lines.append((DIM("    shop diff details unavailable (patch too large "
+                                            "or not provided by the GitHub API)"), ""))
+
+    header = PURPLE(BOLD(f"📦 {commit['message'][:80]}"))
+    header = github_link(header, commit["url"])
+    meta = DIM(f"Commit by {commit['author']} • {REPO} • {commit['date']} • {commit['sha'][:8]}")
+
+    prefix = MAGENTA(BOLD(f"🔍 New datamine commit ({commit['sha'][:8]})"))
+    if all_vehicle_names:
+        prefix += CYAN(f"  Vehicles: {', '.join(sorted(all_vehicle_names)[:12])}")
+    if big_deals:
+        prefix += RED(BOLD(f"  🔥 {', '.join(big_deals[:10])}"))
+
+    print()
+    print(prefix)
+
+    content = [(header, ""), (meta, ""), (DIM("Legend: + added   ~ modified   > renamed"), "")] + inner_lines
+
+    content_width = max(visible_len(m) + (visible_len(sub) + 1 if sub else 0) for m, sub in content)
+    width = min(content_width + 4, BOX_MAX_WIDTH)
+
+    print(MAGENTA("┌" + "─" * (width + 1) + "┐"))
+    for main, sub in content:
+        pad = width - visible_len(main) - (visible_len(sub) + 1 if sub else 0) - 3
+        pad = max(pad, 0)
+        right = f" {sub}" if sub else ""
+        print(MAGENTA("│ ") + main + DIM(right) + " " * pad + MAGENTA(" │"))
+    print(MAGENTA("└" + "─" * (width + 1) + "┘"))
+
+    return changed_images, sorted(all_vehicle_names), big_deals
+
+
+# --------------------------------------------------------------------------- #
+# Main                                                                        #
+# --------------------------------------------------------------------------- #
+
+# --------------------------------------------------------------------------- #
+# Detailed analysis (stats / params / UI code / texts)                        #
+# --------------------------------------------------------------------------- #
+
+_KV_RE = re.compile(r'^\s*"([\w.\-]+)":\s*(.*?),?\s*$')
+
+
+def _num(v: str):
+    try:
+        return float(str(v).strip().strip('"'))
+    except ValueError:
+        return None
+
+
+def _fmt_num(v: str) -> str:
+    n = _num(v)
+    if n is None:
+        return str(v).strip().strip('"')
+    return f"{n:g}"
+
+
+def _label(key: str) -> str:
+    return KEY_LABELS.get(key, key)
+
+
+def diff_key_values(patch: str) -> list:
+    """Pair '-'/'+' JSON lines having the same key inside each hunk.
+    Returns [(kind, key, old, new)] with kind in changed/added/removed."""
+    out = []
+    for block in re.split(r"(?m)^@@.*$", patch):
+        olds: dict[str, list] = {}
+        news: dict[str, list] = {}
+        order = []
+        for line in block.splitlines():
+            if not line or line[0] not in "+-":
+                continue
+            m = _KV_RE.match(line[1:])
+            if not m:
+                continue
+            key, val = m.group(1), m.group(2)
+            if val in ("{", "[", ""):
+                continue
+            (olds if line[0] == "-" else news).setdefault(key, []).append(val)
+            if key not in order:
+                order.append(key)
+        for key in order:
+            o, n = olds.get(key, []), news.get(key, [])
+            for i in range(max(len(o), len(n))):
+                if i < len(o) and i < len(n):
+                    if o[i] != n[i]:
+                        out.append(("changed", key, o[i], n[i]))
+                elif i < len(n):
+                    out.append(("added", key, None, n[i]))
+                else:
+                    out.append(("removed", key, o[i], None))
+    return out
+
+
+def _describe(kind: str, key: str, old, new) -> str:
+    lab = _label(key)
+    if kind == "added":
+        return f"added {lab}: {_fmt_num(new)}"
+    if kind == "removed":
+        return f"removed {lab} (was {_fmt_num(old)})"
+    o, n = _fmt_num(old), _fmt_num(new)
+    if key == "name" and re.match(r'^"?[\w.\-]+"?$', str(old).strip()):
+        return f"unit: {{{{{str(old).strip().strip(chr(34))}}}}} → {{{{{str(new).strip().strip(chr(34))}}}}}"
+    if key in KM_KEYS and _num(old) is not None and _num(new) is not None:
+        return f"{lab}: {_num(old) / 1000:g} → {_num(new) / 1000:g} km"
+    if key in PCT_KEYS and _num(old) is not None and _num(new) is not None:
+        return f"{lab}: {_num(old) * 100:g} → {_num(new) * 100:g}%"
+    if key == "Span" and _num(old) is not None and _num(new) is not None:
+        return f"{lab}: {o} → {n} m"
+    if o in ("true", "false") and n in ("true", "false"):
+        return f"{lab}: {o} → {n}"
+    a, b = _num(old), _num(new)
+    pct = ""
+    if a not in (None, 0.0) and b not in (None, 0.0) and (a > 0) == (b > 0):
+        pct = f" ({(b - a) / abs(a) * 100:+.0f}%)"
+    return f"{lab}: {o} → {n}{pct}"
+
+
+def _pretty_id(stem: str) -> str:
+    return " ".join(w.upper() if len(w) <= 2 else w.capitalize()
+                    for w in stem.replace("-", "_").split("_"))
+
+
+def unit_display_names(ids: list, sha: str) -> dict:
+    """{id: English display name} from units.csv at the commit (best effort)."""
+    base = lambda i: re.sub(r"_(fcs|radar|turret|early_fcs)$", "", i)
+    return lang_names(sha, "units.csv", {i: [f"{i}_shop", i, f"{base(i)}_shop"] for i in ids})
+
+
+def lang_names(sha: str, csv: str, wanted: dict) -> dict:
+    """{id: English text} from lang csv at the commit; wanted = {id: [candidate keys]}."""
+    lines = raw_lines(sha, f"lang.vromfs.bin_u/lang/{csv}")
+    if not lines or not wanted:
+        return {}
+    index = {}
+    for line in lines:
+        m = re.match(r'^"([^"]+)";"([^"]*)"', line)
+        if m:
+            index[m.group(1)] = m.group(2)
+    out = {}
+    for ident, keys in wanted.items():
+        for k in keys:
+            if index.get(k):
+                out[ident] = index[k]
+                break
+    return out
+
+
+def _lang_notes(patch: str) -> tuple[list, int]:
+    """(English text changes [(key, old, new)], number of keys changed only in other languages)."""
+    olds, news = {}, {}
+    for line in patch.splitlines():
+        if not line or line[0] not in "+-" or line.startswith(("+++", "---")):
+            continue
+        m = re.match(r'^"([^"]+)";"((?:[^"]|"")*)"', line[1:])
+        if not m:
+            continue
+        (olds if line[0] == "-" else news)[m.group(1)] = m.group(2).replace('""', '"')
+    text, other = [], 0
+    for key in news:
+        if key in olds:
+            if olds[key] != news[key]:
+                text.append((key, olds[key], news[key]))
+            else:
+                other += 1
+        else:
+            text.append((key, None, news[key]))
+    for key in olds:
+        if key not in news:
+            text.append((key, olds[key], None))
+    return text, other
+
+
+def _template_entry_notes(patch: str, sha: str, path: str) -> list:
+    """Entity-template diffs (templates/inf/weapons.blkx ...): prefix each hunk's notes with
+    the entry (e.g. 'browning_m1919a6') found in the full file; gives [] when it can't resolve."""
+    resolve = make_header_resolver(sha, path)
+    out, hunks = [], re.split(r"(?m)^(?=@@)", patch)
+    for h in hunks:
+        m = re.match(r"@@ -\d+(?:,\d+)? \+(\d+)", h)
+        if not m:
+            continue
+        ln, name, ind = int(m.group(1)) - 1, None, 4
+        for line in h.splitlines()[1:]:
+            if line[:1] != "-":
+                ln += 1
+            if line[:1] in "+-" and line[1:].strip():
+                ind = _indent(line[1:])
+                name = resolve(max(ln, 1), ind)
+                break
+        sub = blk_notes(h)
+        out += [f"{name}: {n}" if name else n for n in sub]
+    return out if any(": " in n for n in out) else []
+
+
+def make_header_resolver(sha: str, path: str):
+    """resolve(line_no, attr_indent) -> name of the nearest enclosing `"name": {` header of that line
+    (any nesting depth; used for shop.blkx where entries are nested under country/type blocks)."""
+    def resolve(ln: int, indent: int):
+        lines = raw_lines(sha, path)
+        if not lines:
+            return None
+        for i in range(min(ln, len(lines)) - 2, -1, -1):
+            m = re.match(r'^(\s*)"([\w.\- ]+)":\s*\{\s*$', lines[i])
+            if m and len(m.group(1)) < indent:
+                return m.group(2)
+        return None
+    return resolve
+
+
+def _shop_flag_notes(patch: str, resolve=None, any_indent: bool = False) -> list:
+    """Per-entry changes of gift / platform visibility / pack / requirements in shop & wpcost diffs."""
+    watched = ("gift", "showByPlatform", "reqAir", "rank", "costGold", "purchaseTrophyGift",
+               "showOnlyWhenBought", "hideFeature", "unitClass", "country", "showOnlyWhenResearch")
+    notes, current = [], None
+    changes: dict[str, list] = {}
+    ln = 0
+    patch = drop_big_insertions(patch)
+    for line in patch.splitlines():
+        if line.startswith("@@"):
+            current = None
+            hm = re.search(r"\+(\d+)", line)
+            ln = int(hm.group(1)) - 1 if hm else 0
+            continue
+        if not line or line[0] not in "+- ":
+            continue
+        sign, body = line[0], line[1:]
+        if sign != "-":
+            ln += 1
+        m = re.match(r'^(\s*)"([\w.\- ]+)":\s*\{', body)
+        if m and len(m.group(1)) <= (2 if resolve and not any_indent else 12) \
+                and m.group(2) not in ("shop", "country", "rank"):
+            current = m.group(2)
+            continue
+        if sign in "+-":
+            m2 = re.match(r'^\s*"(\w+)":\s*"?([^",}]*)"?,?\s*$', body)
+            if m2 and m2.group(1) in watched:
+                ent = current
+                if ent is None and resolve and any_indent:
+                    ent = resolve(max(ln, 1), _indent(body))
+                elif ent is None and resolve and _indent(body) == 4:
+                    ent = resolve(max(ln, 1))      # header out of view: find it in the full file
+                if ent:
+                    changes.setdefault(ent, []).append((sign, m2.group(1), m2.group(2)))
+    for ent, lst in changes.items():
+        olds = {k: v for s_, k, v in lst if s_ == "-"}
+        news = {k: v for s_, k, v in lst if s_ == "+"}
+        for k in dict.fromkeys([k for _, k, _ in lst]):
+            if k in olds and k in news:
+                if olds[k] != news[k]:
+                    notes.append((ent, _flag_text(k, olds[k], news[k], "changed")))
+            elif k in olds:
+                notes.append((ent, _flag_text(k, olds[k], None, "removed")))
+            else:
+                notes.append((ent, _flag_text(k, None, news[k], "added")))
+    return notes
+
+
+PLATFORM_NAMES = {"pc": "PC", "win32": "Windows", "win64": "Windows", "linux64": "Linux", "macosx": "macOS",
+                  "ps4": "PS4", "ps5": "PS5", "xboxOne": "Xbox One", "xboxScarlett": "Xbox Series S/X"}
+
+
+def _platforms(v: str) -> str:
+    return ", ".join(PLATFORM_NAMES.get(x, x) for x in re.split(r"[;,\s]+", v) if x)
+
+
+def _flag_text(k: str, old, new, kind: str) -> str:
+    """Readable wording for the visibility flags, raw 'k: old → new' for the rest."""
+    if k == "showOnlyWhenResearch":
+        on = (new if kind != "removed" else "false") == "true"
+        return "hidden until its research has started" if on else "no longer hidden until research starts"
+    if k == "showByPlatform":
+        if kind == "added":
+            return f"shown only on: {_platforms(new)}"
+        if kind == "removed":
+            return f"no longer limited to platforms ({_platforms(old)})"
+        return f"shown only on: {_platforms(old)} → {_platforms(new)}"
+    if kind == "changed":
+        return f"{k}: {old or '∅'} → {new or '∅'}"
+    if kind == "removed":
+        return f"removed {k} ({old or '∅'})"
+    return f"added {k}: {new or '∅'}"
+
+
+def drop_big_insertions(patch: str, limit: int = 60) -> str:
+    """Remove hunks that insert > `limit` lines: in a copied/moved entry the diff is misaligned
+    and attributes would be credited to the wrong vehicle (handled via the full file instead)."""
+    parts = re.split(r"(?m)^(?=@@)", patch)
+    keep = [p for p in parts if sum(1 for l in p.splitlines() if l.startswith("+")) <= limit]
+    return "".join(keep)
+
+
+def _indent(body: str) -> int:
+    return len(body) - len(body.lstrip())
+
+
+def _flatten_block(lines: list) -> str:
+    """Compact summary of the leaf values of a captured block (['"k": 1,', ...])."""
+    out, stack, arr = [], [], None
+    for body in lines:
+        t = body.strip().rstrip(",")
+        m = re.match(r'^"([^"]+)":\s*([\[{])$', t)
+        if m:
+            stack.append(m.group(1))
+            arr = [] if m.group(2) == "[" else None
+            continue
+        if t in ("[", "{"):                # anonymous nesting (array of arrays): not summarised
+            stack.append("?")
+            arr = None
+            continue
+        if t in ("}", "]"):
+            if arr is not None and stack and stack[-1] != "?":
+                nums = [_fmt_num(x) for x in arr]
+                out.append(f"{stack[-1]} {nums[0]}–{nums[1]}" if len(nums) == 2
+                           else f"{stack[-1]} {', '.join(nums)}")
+                arr = None
+            if stack:
+                stack.pop()
+            continue
+        m = re.match(r'^"([^"]+)":\s*(.+)$', t)
+        if m and arr is None and m.group(2) not in ("{}", "[]"):
+            v = _num(m.group(2))
+            if re.match(r"^range\d+$", m.group(1)) and v and v >= 1000:
+                out.append(f"{m.group(1)} {v / 1000:g} km")
+            else:
+                out.append(f"{m.group(1)} {_fmt_num(m.group(2))}")
+        elif arr is not None and t:
+            arr.append(t)
+    return ", ".join(out)
+
+
+def _collapse_series(items: list) -> str:
+    groups: dict = {}
+    for it in items:
+        groups.setdefault(re.sub(r"\d+", "#", it), []).append(it)
+    parts = []
+    for g in groups.values():
+        parts.append(", ".join(g) if len(g) <= 3 else f"{g[0]} … {g[-1]} ({len(g)})")
+    return "; ".join(parts)
+
+
+def _fmt_lim(name: str, nums: list) -> str:
+    n = [_fmt_num(x) for x in nums]
+    if re.match(r"^lim\d+$", name) and len(n) == 4:
+        return f"between horizontal {n[0]}° and {n[1]}°: {n[2]} / {n[3]}"
+    return "[" + ", ".join(n) + "]"
+
+
+def _array_changes(block: str) -> list:
+    """Numeric arrays whose name line is visible in the hunk: old vs new contents."""
+    out = []
+    lines = [(l[0], l[1:]) for l in block.splitlines() if l and l[0] in "+- "]
+    i = 0
+    while i < len(lines):
+        m = re.match(r'^\s*"([^"]+)":\s*\[\s*$', lines[i][1])
+        if m and lines[i][0] == " ":
+            j, old, new = i + 1, [], []
+            while j < len(lines) and not re.match(r"^\s*\],?\s*$", lines[j][1]):
+                sg, b = lines[j]
+                t = b.strip().rstrip(",")
+                if _num(t) is None:
+                    break
+                if sg in " -":
+                    old.append(t)
+                if sg in " +":
+                    new.append(t)
+                j += 1
+            else:
+                if old != new and old and new:
+                    out.append((m.group(1), old, new))
+        i += 1
+    return out
+
+
+def _group_notes(notes: list) -> list:
+    """Dedupe, and fold runs of `added xxxYyy: v` sharing a camel-case prefix into one line."""
+    notes = list(dict.fromkeys(notes))
+    groups: dict = {}
+    for n in notes:
+        m = re.match(r"^added ([a-z]+[A-Z][a-z]+)([A-Z]\w*): (.*)$", n)
+        if m:
+            groups.setdefault(m.group(1), []).append((m.group(2), m.group(3), n))
+    fold = {k: v for k, v in groups.items() if len(v) >= 3}
+    out, done = [], set()
+    for n in notes:
+        m = re.match(r"^added ([a-z]+[A-Z][a-z]+)([A-Z]\w*): ", n)
+        if m and m.group(1) in fold:
+            if m.group(1) not in done:
+                done.add(m.group(1))
+                parts = ", ".join(f"{a} {b}" for a, b, _ in fold[m.group(1)])
+                out.append(f"added {m.group(1)} settings: {parts[:170]}")
+            continue
+        out.append(n)
+    return out
+
+
+def _fold_hp_notes(notes: list) -> list:
+    """`hp: 233 → 50 (-79%)`, `hp: 299 → 50 (-83%)` ... one line per new value, so two units getting
+    the same rework (different old hp per compartment) still produce identical, mergeable notes."""
+    targets: dict = {}
+    rest, first = [], {}
+    for n in notes:
+        m = re.match(r"^hp: [\d.]+ → ([\d.]+)(?: \([+-]\d+%\))?$", n)
+        if m:
+            targets.setdefault(m.group(1), 0)
+            targets[m.group(1)] += 1
+            first.setdefault(m.group(1), len(rest))
+            rest.append(None)
+        else:
+            rest.append(n)
+    if not targets:
+        return notes
+    out = []
+    for i, n in enumerate(rest):
+        if n is not None:
+            out.append(n)
+            continue
+        for tgt, pos in list(first.items()):
+            if pos == i:
+                out.append(f"compartment hp → {tgt}" if targets[tgt] == 1 else f"{targets[tgt]} compartments: hp → {tgt}")
+                del first[tgt]
+                break
+    return out
+
+
+def blk_notes(patch: str) -> list:
+    """Structure-aware notes for a .blkx diff: added/removed blocks, list entries,
+    parts that became (un)hideable in the armour viewer, plus scalar value changes."""
+    notes, hid_on, hid_off, list_add, list_del = [], [], [], [], []
+    blocks_seen: list = []
+    keep = []
+    for block in re.split(r"(?m)^@@.*$", patch):
+        for name, old, new in _array_changes(block):
+            if re.match(r"^lim\d+$", name):
+                a, b = _fmt_lim(name, old), _fmt_lim(name, new)
+                if len(old) == 4 and old[:2] == new[:2]:
+                    notes.append(f"{a} → {_fmt_num(new[2])} / {_fmt_num(new[3])}")
+                else:
+                    notes.append(f"{name}: {a} → {b}")
+            else:
+                notes.append(f"{name}: {_fmt_lim(name, old)} → {_fmt_lim(name, new)}")
+        lines = [(l[0], l[1:]) for l in block.splitlines() if l and l[0] in "+- "]
+        used = set()
+        parents: list = []                      # [(indent, name)] from context + changed lines
+        for i, (sign, body) in enumerate(lines):
+            ind = _indent(body)
+            mo = re.match(r'^\s*"([^"]+)":\s*[\{\[]\s*$', body)
+            if sign in "+-" and mo and i not in used:
+                chunk, depth, j = [], 0, i
+                while j < len(lines) and lines[j][0] == sign:
+                    chunk.append(lines[j][1])
+                    depth += lines[j][1].count("{") + lines[j][1].count("[") \
+                        - lines[j][1].count("}") - lines[j][1].count("]")
+                    j += 1
+                    if depth <= 0:
+                        break
+                used.update(range(i, j))
+                verb = "added" if sign == "+" else "removed"
+                if body.rstrip().endswith("["):
+                    nums = [t.strip().rstrip(",") for t in chunk[1:] if _num(t.strip().rstrip(",")) is not None]
+                    summ = _fmt_lim(mo.group(1), nums) if nums else ""
+                    if not summ:
+                        strs = re.findall(r'^\s*"([^"]+)",?\s*$', "\n".join(chunk[1:]), re.M)
+                        if strs:
+                            summ = "[" + ", ".join(strs[:8]) + (f" +{len(strs) - 8}" if len(strs) > 8 else "") + "]"
+                    notes.append(f"{verb} {mo.group(1)}" + (f": {summ}" if summ else ""))
+                else:
+                    summ = _flatten_block(chunk[1:])
+                    blocks_seen.append((verb, mo.group(1), summ[:90]))
+            elif sign in "+-" and i not in used and re.match(r'^\s*"[^"]*",?\s*$', body):
+                (list_add if sign == "+" else list_del).append(body.strip().strip(",").strip('"'))
+                used.add(i)
+            elif sign in "+-" and i not in used and re.match(r'^\s*"hidableInViewer":\s*true', body):
+                par = next((n for pi, n in reversed(parents) if pi < ind), "?")
+                (hid_on if sign == "+" else hid_off).append(par)
+                used.add(i)
+            if mo and i not in used or (mo and sign == " "):
+                parents = [(pi, n) for pi, n in parents if pi < ind] + [(ind, mo.group(1))]
+        keep.extend(f"{sg}{b}" for i, (sg, b) in enumerate(lines) if i not in used and sg in "+-")
+    gb: dict = {}
+    for verb, name, summ in blocks_seen:
+        gb.setdefault((verb, re.sub(r"\d+", "#", name), summ), []).append(name)
+    for (verb, _, summ), names_ in gb.items():
+        label = names_[0] if len(names_) == 1 else f"{len(names_)} blocks {names_[0]} … {names_[-1]}"
+        notes.append(f"{verb} {label}" + (f": {summ}" if summ else ""))
+    list_add = list(dict.fromkeys(list_add))
+    list_del = list(dict.fromkeys(list_del))
+    moved = set(list_add) & set(list_del)
+    la = [x for x in list_add if x not in moved]
+    ld = [x for x in list_del if x not in moved]
+    if hid_on:
+        notes.append(f"can now be hidden in the armour viewer: {', '.join(hid_on[:8])}"
+                     + (f" (+{len(hid_on) - 8})" if len(hid_on) > 8 else ""))
+    if hid_off:
+        notes.append(f"can no longer be hidden in the armour viewer: {', '.join(hid_off[:8])}")
+    if ld:
+        notes.append(f"removed {len(ld)} list entr{'y' if len(ld) == 1 else 'ies'}: {_collapse_series(ld)}")
+    if la:
+        notes.append(f"added {len(la)} list entr{'y' if len(la) == 1 else 'ies'}: {_collapse_series(la)}")
+    notes.extend(_describe(*c) for c in diff_key_values("@@\n" + "\n".join(keep)))
+    notes = _fold_hp_notes(notes)
+    if re.search(r'(?m)^\+\s+"hull": \{', patch) and re.search(r'(?m)^\+\s+"kill": true', patch):
+        notes = [n for n in notes if not n.startswith("added hull:")]
+        notes.insert(0, "penetrating the hull is now fatal")
+    return _group_notes(notes)
+
+
+_LOADOUT_BLOCK_RE = re.compile(r"^(added|removed) (?:\d+ blocks )?(ShowNodes|Weapon|BannedWeaponPreset)\b")
+
+
+def condense_loadout_notes(notes: list) -> list:
+    """A new weapon loadout shows up in a flight model as dozens of ShowNodes / Weapon
+    blocks (one per pylon). Replace them by ONE line naming the weapons and presets."""
+    keep, blocks, weapons, presets, dm_names = [], [0, 0], {}, [], []
+    # the three 'image in progress' placeholder attributes disappear together when a vehicle gets its real art
+    ph = [n for n in notes if re.match(r"^removed custom(ClassIco|Image|TooltipImage) \(was .*image_in_progress", n)]
+    if ph:
+        notes = [n for n in notes if n not in ph]
+        notes.insert(0, "\"image in progress\" placeholder removed (real icon/image now set)")
+    for n in notes:
+        m = _LOADOUT_BLOCK_RE.match(n)
+        if m:
+            blocks[0 if m.group(1) == "added" else 1] += 1
+            w = re.search(r"blk gamedata/weapons/[^/]+/([\w.\-]+?)(?:\.blk)?(?:,|$)", n)
+            if w:
+                weapons[w.group(1)] = weapons.get(w.group(1), 0) + 1
+            continue
+        nm = re.match(r"^added name: (\S+)$", n)
+        if nm:
+            (dm_names if nm.group(1).endswith("_dm") else presets).append(nm.group(1))
+            continue
+        if re.match(r"^added blk: gamedata/flightModels/weaponPresets/", n) \
+                or re.match(r"^\*\+\d+ more\*$", n):
+            continue                       # redundant with the preset name / cap marker
+        keep.append(n)
+    out = keep
+    if dm_names:
+        out.append(f"added damage parts: {', '.join(dict.fromkeys(dm_names))}")
+    if blocks[0] or blocks[1] or presets:
+        bits = []
+        if presets:
+            # presets come as '<plane>_<loadout>' and '<loadout>': keep the short ones
+            pres = list(dict.fromkeys(presets))
+            short = [p for p in pres if not any(q != p and p.endswith("_" + q) for q in pres)] or pres
+            bits.append("loadout" + ("s" if len(short) > 1 else "") + ": " + ", ".join(short[:4])
+                        + (f" (+{len(short) - 4})" if len(short) > 4 else ""))
+        if weapons:
+            bits.append("weapons: " + ", ".join(f"{k} ×{v}" if v > 1 else k
+                                                 for k, v in sorted(weapons.items(), key=lambda kv: -kv[1])[:4]))
+        sums = []
+        if blocks[0]:
+            sums.append(f"+{blocks[0]} pylon/weapon blocks")
+        if blocks[1]:
+            sums.append(f"−{blocks[1]}")
+        out.insert(0, "loadout changes — " + "; ".join(bits + [" ".join(sums)] if sums else bits))
+    return out
+
+
+def condense_weather_notes(notes: list) -> list:
+    """A whole weather preset added at once = 12 'added <state>: …' lines: one line instead."""
+    added = [m.group(1) for n in notes if (m := re.match(r"^added (\w+): ", n))]
+    if len(added) < 4:
+        return notes
+    rest = [n for n in notes if not re.match(r"^added \w+: ", n)]
+    return [f"new weather states ({len(added)}): {', '.join(added)}"] + rest
+
+
+def regional_notes(path: str, patch: str) -> dict:
+    """Decals, skins, promo banners and event schedules from the regional/dldata files."""
+    out: dict = {}
+    base = path.split("/")[-1]
+    if base == "downloadable_decals.blkx":
+        for m in re.finditer(r'(?m)^\+  "([^"]+)": \{', patch):
+            out.setdefault("New decals", []).append(m.group(1))
+    elif base == "downloadable_skins.blkx":
+        seen = []
+        for block in re.split(r"(?m)^@@.*$", patch):
+            if not re.search(r"(?m)^[+-]", block):
+                continue
+            model = re.search(r'"modelName": "([^"]+)"', block)
+            skin = re.search(r'"mangledID": "([^"]+)"', block)
+            added = re.search(r'(?m)^\+\s+"modelName"', block)
+            label = f"{model.group(1) if model else '?'} / {skin.group(1) if skin else '?'}"
+            verb = "new skin" if added else "skin textures updated"
+            if (verb, label) not in seen:
+                seen.append((verb, label))
+        for verb, label in seen:
+            out.setdefault("Skins", []).append(f"{verb}: {label}")
+    elif base == "gui_regional.blkx":
+        for m in re.finditer(r'(?ms)^\+\s+"(\w+)": \{\n\+\s+"name": "([^"]+)"', patch):
+            out.setdefault("Popups", []).append(f"new popup: {m.group(2)}")
+        for m in re.finditer(r'(?ms)^\+\s+\{\n(.*?)^\+\s+\}', patch):
+            text = re.search(r'"text": "([^"]+)"', m.group(1))
+            st = re.search(r'"startTime": "([^"]+)"', m.group(1))
+            en = re.search(r'"endTime": "([^"]+)"', m.group(1))
+            if text:
+                out.setdefault("Promo banners", []).append(
+                    f"{text.group(1)}" + (f" ({st.group(1)[:10]} → {en.group(1)[:10]})" if st and en else ""))
+    elif base == "unlocks_ext.blkx" and unlock_notes(patch):
+        out.setdefault("Event unlocks", []).extend(unlock_notes(patch))
+    elif base == "unlocks_ext.blkx":
+        ids = len(re.findall(r'(?m)^\+\s+"id": ', patch))
+        dates = len(re.findall(r'(?m)^\+\s+"(?:beginDate|endDate)"', patch))
+        added = len(re.findall(r'(?m)^\+\s+"id": ', patch)) - len(re.findall(r'(?m)^-\s+"id": ', patch))
+        out.setdefault("Event unlocks", []).append(
+            f"{ids} unlock id(s) rewritten, {dates} date(s) changed"
+            + (f", net {added:+d} entries" if added else "")
+            + " (schedule reshuffle: " + ", ".join(
+                dict.fromkeys(re.findall(r'(?m)^\+\s+"id": "([^"]+)"', patch))).__str__()[:90] + ")")
+    return out
+
+
+def _shop_moves(patch: str) -> list:
+    """Entries removed at one place and re-added at another in a shop diff:
+    [(id, previous sibling in the old order, next sibling in the new order)]."""
+    seqs = []
+    for block in re.split(r"(?m)^@@.*$", patch):
+        seqs.append([(l[0], l[1:]) for l in block.splitlines() if l and l[0] in "+- "])
+    hdr = re.compile(r'^(\s*)"([\w.\- ]+)":\s*\{')
+    added, removed = {}, {}
+    for si, seq in enumerate(seqs):
+        for i, (sg, b) in enumerate(seq):
+            m = hdr.match(b)
+            if m and sg in "+-" and len(m.group(1)) <= 12 and m.group(2) not in ("shop", "country"):
+                (added if sg == "+" else removed)[m.group(2)] = (si, i, len(m.group(1)))
+    out = []
+    for ent in added:
+        if ent not in removed:
+            continue
+        si, i, ind = added[ent]
+        nxt = next((hdr.match(b).group(2) for sg, b in seqs[si][i + 1:]
+                    if sg in " +" and hdr.match(b) and len(hdr.match(b).group(1)) == ind), None)
+        rs, ri, rind = removed[ent]
+        prev = next((hdr.match(b).group(2) for sg, b in reversed(seqs[rs][:ri])
+                     if sg in " -" and hdr.match(b) and len(hdr.match(b).group(1)) == rind), None)
+        out.append((ent, prev, nxt))
+    return out
+
+
+TAG_NOTES = {
+    ("not_in_dynamic_campaign", "-"): "can now appear in dynamic campaigns",
+    ("not_in_dynamic_campaign", "+"): "can no longer appear in dynamic campaigns",
+    ("hideBrForVehicle", "-"): "BR is no longer hidden",
+    ("hideBrForVehicle", "+"): "BR is now hidden",
+}
+
+
+def unittag_notes(patch: str, resolve=None) -> list:
+    """[(entry id, note)] for added/removed tags in unittags.blkx (a tag removed and re-added
+    in the same entry is a layout change, not a change)."""
+    signs: dict = {}
+    ln = 0
+    cur_hdr = None
+    for line in patch.splitlines():
+        if line.startswith("@@"):
+            hm = re.search(r"\+(\d+)", line)
+            ln = int(hm.group(1)) - 1 if hm else 0
+            cur_hdr = None
+            continue
+        if not line or line[0] not in "+- ":
+            continue
+        sign, body = line[0], line[1:]
+        if sign != "-":
+            ln += 1
+        hm2 = re.match(r'^  "([^"]+)": \{', body)
+        if hm2:
+            cur_hdr = hm2.group(1)
+            continue
+        m = re.match(r'^\s+"(\w+)": true,?\s*$', body)
+        if sign in "+-" and m:
+            ent = cur_hdr or (resolve(max(ln, 1)) if resolve else None) or "?"
+            signs.setdefault((ent, m.group(1)), set()).add(sign)
+    out = []
+    for (ent, tag), sg in signs.items():
+        if len(sg) != 1:
+            continue
+        sign = next(iter(sg))
+        out.append((ent, TAG_NOTES.get((tag, sign)) or f"tag {'added' if sign == '+' else 'removed'}: {tag}"))
+    return out
+
+
+def game_settings_notes(patch: str) -> list:
+    """Changes in game_settings.blkx, grouped per enclosing block. A visibility/role condition that
+    goes from a list of roles/permissions to "" means the feature is no longer restricted
+    (e.g. SpecialShips: role_GAIJIN/role_DEVELOPER/... -> "" = open to everybody)."""
+    vals: dict = {}                     # (block, key, sign) -> list of values (a list-valued key keeps its items)
+    order: list = []
+    for hunk in re.split(r"(?m)^@@.*$", patch):
+        stack: list = []                # [(indent, name)]
+        open_list = None                # (key, sign, parent) while reading the items of a "key": [ ... ]
+        for line in hunk.splitlines():
+            if not line or line[0] not in "+- ":
+                continue
+            sign, body = line[0], line[1:]
+            t = body.strip()
+            ind = _indent(body)
+            if open_list:
+                if t.startswith("]"):
+                    open_list = None
+                    continue
+                item = t.rstrip(",").strip('"')
+                if item:
+                    vals.setdefault(open_list, []).append(item)
+                continue
+            mh = re.match(r'^"([^"]+)":\s*([\{\[])\s*$', t)
+            if mh:
+                parent = stack[-1][1] if stack else "?"
+                while stack and stack[-1][0] >= ind:
+                    stack.pop()
+                parent = stack[-1][1] if stack else "?"
+                if mh.group(2) == "[" and sign in "+-":
+                    open_list = (parent, mh.group(1), sign)
+                    if open_list not in order:
+                        order.append(open_list)
+                    vals.setdefault(open_list, [])
+                else:
+                    stack.append((ind, mh.group(1)))
+                continue
+            if t in ("},", "}"):
+                continue
+            ms = re.match(r'^"([^"]+)":\s*(.*?),?$', t)
+            if ms and sign in "+-":
+                while stack and stack[-1][0] >= ind:
+                    stack.pop()
+                parent = stack[-1][1] if stack else "?"
+                k = (parent, ms.group(1), sign)
+                vals[k] = [ms.group(2).strip('"')]
+                if k not in order:
+                    order.append(k)
+    notes: list = []
+    seen: set = set()
+    for parent, key, _ in order:
+        if (parent, key) in seen:
+            continue
+        seen.add((parent, key))
+        old, new = vals.get((parent, key, "-")), vals.get((parent, key, "+"))
+        fmt = lambda v: ("none" if not v or v == [""] else ", ".join(v[:4]) + (f" (+{len(v) - 4})" if len(v) > 4 else ""))
+        if old is not None and new is not None:
+            if old == new:
+                continue
+            if key == "condition" and (new == [""] or not new):
+                notes.append(f"{parent}: no longer restricted (condition was: {fmt(old)})")
+            elif key == "condition" and (old == [""] or not old):
+                notes.append(f"{parent}: now restricted to: {fmt(new)}")
+            else:
+                notes.append(f"{parent}.{key}: {fmt(old)} → {fmt(new)}")
+        elif new is not None:
+            notes.append(f"{parent}: added {key}: {fmt(new)}")
+        else:
+            notes.append(f"{parent}: removed {key} (was {fmt(old)})")
+    return notes
+
+
+def nut_mapping_note(patch: str):
+    """One-line summary when a .nut diff only adds entries of a `name = VALUE` table
+    (e.g. exp_ship/exp_ca_ship/... = DS_UT_SHIP in ranks_common_shared.nut)."""
+    adds = re.findall(r"(?m)^\+\s+(\w+)\s*=\s*(\w+)\s*,?\s*$", patch)
+    if not adds or re.search(r"(?m)^-\s*\S", patch):
+        return None
+    groups: dict = {}
+    for k, v in adds:
+        groups.setdefault(v, []).append(k)
+    return "; ".join(f"added {', '.join(ks[:8])} → {v}" for v, ks in groups.items())
+
+
+def mission_notes(patch: str) -> list:
+    """Renamed blocks (e.g. a vehicle replaced by another one in a mission)."""
+    out, prev = [], None
+    for line in patch.splitlines():
+        m = re.match(r'^([+-])\s+"([^"]+)": \{', line)
+        if m and m.group(1) == "-":
+            prev = m.group(2)
+        elif m and m.group(1) == "+" and prev:
+            out.append(f"{{{{{prev}}}}} → {{{{{m.group(2)}}}}}")
+            prev = None
+        elif not line.startswith("-"):
+            prev = None
+    return out
+
+
+COUNTRY_CODES = {"usa": "USA", "germany": "GER", "ussr": "USSR", "britain": "GBR", "japan": "JPN",
+                 "china": "CHN", "italy": "ITA", "france": "FRA", "sweden": "SWE", "israel": "ISR"}
+ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII", 9: "IX"}
+
+
+def _vehicle_facts(attrs: dict, shop_text: str, ent: str) -> tuple:
+    cc = COUNTRY_CODES.get(attrs.get("country", "").replace("country_", ""), "")
+    facts = []
+    if attrs.get("rank", "").isdigit():
+        facts.append(f"tier {ROMAN.get(int(attrs['rank']), attrs['rank'])}")
+    ranks = [attrs.get(k) for k in ("economicRankArcade", "economicRankHistorical", "economicRankSimulation")]
+    if all(r and r.isdigit() for r in ranks):
+        br = [_br(int(r)) for r in ranks]
+        facts.append(f"BR: {br[0]}" if len(set(br)) == 1 else f"BR: AB {br[0]} / RB {br[1]} / SB {br[2]}")
+    if attrs.get("showOnlyWhenBought") == "true":
+        sm = re.search(r'(?ms)^[+-]\s+"%s": \{\n(.*?)^[+-]\s+\}' % re.escape(ent), shop_text)
+        plat = re.search(r'"showByPlatform": "([^"]+)"', sm.group(1)) if sm else None
+        if plat:
+            facts.append(f"hidden unless the player owns it (shown on {plat.group(1).replace(';', ', ')})")
+        else:
+            facts.append("hidden unless the player owns it" + (" (all platforms)" if sm or not shop_text else ""))
+    if attrs.get("spawnType") == "human" and attrs.get("isPresentInShop") == "false":
+        facts += ["hidden", "no tech-tree data"]          # infantry kit not placed in the shop tree
+    if attrs.get("costGold", "").isdigit() and int(attrs["costGold"]) > 0:
+        facts.append(f"premium: {attrs['costGold']} GE")
+    if attrs.get("gift"):
+        facts.append(f"gift vehicle ({attrs['gift']})")
+    elif attrs.get("showOnlyWhenBought") == "true" and not (
+            attrs.get("costGold", "").isdigit() and int(attrs["costGold"]) > 0):
+        facts.append("event or pack premium")
+    return cc, facts
+
+
+def _top_attrs(lines: list, name: str) -> dict:
+    span = _entry_span(lines, name, len(lines))
+    if not span:
+        return {}
+    return {k: v.strip().strip('"') for i in range(span[0], span[1])
+            for k, v in re.findall(r'^    "(\w+)": ([^{\[\n]+?),?$', lines[i])}
+
+
+def _attrs_from_patch(patch: str, name: str, sign: str) -> dict:
+    """Top-level attributes of an entry whose whole block is added ('+') or removed ('-') in a diff."""
+    m = re.search(r'(?ms)^\%s  "%s": \{\n(.*?)^\%s  \},?$' % (sign, re.escape(name), sign), patch)
+    if not m:
+        return {}
+    return {k: v.strip().strip('"') for k, v in
+            re.findall(r'(?m)^\%s    "(\w+)": ([^{\[\n]+?),?$' % sign, m.group(1))}
+
+
+def new_vehicles(files: list, sha: str = "", parent_sha: str | None = None) -> tuple:
+    """(added, removed): {id: (country code, [facts])} for wpcost entries whose HEADER is added /
+    removed in this commit. Attributes come from the full file (the diff of a copied entry is
+    misaligned), so that file is downloaded once (twice when something was removed)."""
+    wf = next((f for f in files if WPCOST_PATH_RE.search(f["path"]) and f.get("patch")), None)
+    if not wf:
+        return {}, {}
+    add_ids = re.findall(r'(?m)^\+  "([^"]+)": \{', wf["patch"])
+    del_ids = re.findall(r'(?m)^-  "([^"]+)": \{', wf["patch"])
+    added = [i for i in add_ids if i not in del_ids]
+    removed = [i for i in del_ids if i not in add_ids]
+    shop = "\n".join(f.get("patch", "") for f in files if re.search(r"config/shop\.blkx?$", f["path"]))
+    out = ({}, {})
+    for idx, (ids, ref) in enumerate(((added, sha), (removed, parent_sha))):
+        if not ids or not ref:
+            continue
+        lines = raw_lines(ref, wf["path"])
+        for ent in ids:
+            if lines:
+                attrs = _top_attrs(lines, ent)
+            else:                                   # offline / download failed: read the entry from the diff
+                attrs = _attrs_from_patch(wf["patch"], ent, "+" if idx == 0 else "-")
+            if "unitClass" in attrs or "rank" in attrs:
+                out[idx][ent] = _vehicle_facts(attrs, shop, ent)
+    return out
+
+
+def hangar_notes(patch: str) -> list:
+    """Vehicles added to / removed from the premium advertisement list of the hangar."""
+    out = []
+    for sign, verb in (("+", "advertises"), ("-", "no longer advertises")):
+        names = []
+        for m in re.finditer(r'(?ms)^\%s\s+\{\n(.*?)^\%s\s+\}' % (sign, sign), patch):
+            blk = m.group(1)
+            u = re.search(r'"unitName": "([^"]+)"', blk)
+            if not u:
+                continue
+            c = re.search(r'"country": "country_(\w+)"', blk)
+            r = re.findall(r'^\%s\s+(\d+),?\s*$' % sign, blk, re.M)
+            tier = lambda x: ROMAN.get(int(x), x)
+            names.append("{{" + u.group(1) + "}}" + (f" [{COUNTRY_CODES.get(c.group(1), c.group(1).upper())}]" if c else "")
+                         + (f" (tier {tier(r[0])} – {tier(r[1])})" if len(r) >= 2 else ""))
+        if names:
+            out.append(f"{verb}: " + ", ".join(names[:8]))
+    return out
+
+
+def _added_unlock_objects(patch: str) -> list:
+    """Parse the unlock objects added by a patch ('+' blocks) into dicts."""
+    objs = []
+    cur = None
+    for line in patch.splitlines():
+        if line.startswith("+") and re.match(r"^\+\s{4}\{\s*$", line):
+            cur = ["{"]
+        elif cur is not None and line.startswith("+"):
+            if re.match(r"^\+\s{4}\},?\s*$", line):
+                txt = "\n".join(cur) + "}"
+                try:
+                    objs.append(json.loads(txt))
+                except ValueError:
+                    pass
+                cur = None
+            else:
+                cur.append(line[1:])
+        elif cur is not None:
+            cur = None
+    return objs
+
+
+def _unlock_condition(o: dict) -> str:
+    mode = o.get("mode") or {}
+    if isinstance(mode, list):
+        mode = mode[0] if mode else {}
+    if not isinstance(mode, dict) or not mode:
+        return ""
+    bits = []
+    typ = mode.get("type", "")
+    num = mode.get("num")
+    label = {"awardDamage": "damage", "killedPlayersScore": "players defeated", "killCount": "kills",
+             "kills": "kills", "playerKills": "kills"}.get(typ, typ)
+    mul = mode.get("mulArcade")
+    if isinstance(num, (int, float)) and isinstance(mul, (int, float)) and mul > 0 and typ in (
+            "awardDamage", "killedPlayersScore"):
+        # the game shows the requirement divided by the mode multiplier (62 / 5 → 13 players defeated)
+        shown = math.ceil(num / mul) if typ == "killedPlayersScore" else round(num / mul)
+        bits.append(f"{shown:,} {label}".replace(",", " "))
+    elif num is not None:
+        bits.append(f"{num:,} {label}".replace(",", " ") if isinstance(num, int) else f"{num} {label}")
+    elif typ:
+        bits.append(typ)
+    return ", ".join(bits)
+
+
+def unlock_notes(patch: str) -> list:
+    """New unlock ids grouped by type, with the unlock condition when it is visible
+    (ids that only move/rewrite are ignored)."""
+    gone = set(re.findall(r'(?m)^-\s+"id": "([^"]+)"', patch))
+    objs = [o for o in _added_unlock_objects(patch) if o.get("id") and o["id"] not in gone]
+    seen = {o["id"] for o in objs}
+    added = re.findall(r'(?m)^\+\s+"id": "([^"]+)",\n(?:\+.*\n){0,3}?\+\s+"type": "([^"]+)"', patch)
+    groups: dict = {}
+    for ident, typ in added:
+        if ident not in gone and ident not in seen:
+            groups.setdefault(typ, []).append(ident)
+    out = []
+    skins: dict = {}
+    for o in objs:
+        cond = _unlock_condition(o)
+        if o.get("type") == "skin" and "/" in o["id"]:
+            veh, skin = o["id"].split("/", 1)
+            skins.setdefault(veh, []).append(f"{skin}" + (f" ({cond})" if cond else ""))
+            continue
+        typ_label = "profile picture" if str(o["id"]).startswith("cardicon_") else o.get("type", "unlock")
+        line = f"new {typ_label}: {o['id']}"
+        if cond:
+            line += f" — {cond}"
+        out.append(line)
+    for veh, lst in skins.items():
+        out.insert(0, f"new skins for {veh}: " + "; ".join(lst[:10]) + (f" (+{len(lst) - 10})" if len(lst) > 10 else ""))
+    out = out[:20]
+    for typ, ids in groups.items():
+        out.append(f"{len(ids)} new unlock(s) [{typ}]: " + ", ".join(ids[:6]) + (" …" if len(ids) > 6 else ""))
+    return out
+
+
+# vehicle definition files (group 2 = vehicle id); tankmodels/ holds e.g. the Roland SAM carriers
+VEHICLE_FILE_RE = re.compile(r"^aces\.vromfs\.bin_u/(?:gamedata/(flightmodels(?:/fm)?|groundmodels|units/[^/]+)"
+                             r"|tankmodels)/([^/]+)\.blkx?$")
+
+SUB_RE = re.compile(r"submarine|torpedo|hydrophone|sonar|periscope|ballast|noise (?:radius|source|level)"
+                    r"|(?:^|[_/])sub(?:[_/]|$)", re.IGNORECASE)
+
+LANG_KINDS = (("controls_help.csv", "control help"), ("controls.csv", "control"),("units_weaponry.csv", "weapon"),
+              ("units_modifications.csv", "modification"), ("units.csv", "vehicle"),
+              ("missions_hints.csv", "hint"), ("encyclopedia.csv", "encyclopedia"),
+              ("unlocks_", "unlock"), ("menu", "UI"), ("ui.csv", "UI"), ("inf.csv", "infantry"),
+              ("missions_objectives.csv", "mission objective"), ("missions_versus.csv", "mission title"),
+              ("special_events.csv", "event"), ("regional_trophies.csv", "pack"))
+
+
+# key patterns that identify a special kind of text whatever csv it lives in
+KEY_KINDS = ((re.compile(r"(^|[/_])armou?r_?(class|type)", re.I), "armour type"),
+             (re.compile(r"(^|[/_])transmission", re.I), "transmission model"))
+
+
+def _lang_kind(base: str) -> str:
+    for prefix, kind in LANG_KINDS:
+        if (base == prefix) if prefix.endswith(".csv") else base.startswith(prefix):
+            return kind
+    return base.rsplit(".", 1)[0]
+
+
+def _one_line(s: str, n: int) -> str:
+    s = re.sub(r"\s+", " ", s.replace("\\n", " ")).strip()
+    return s if len(s) <= n else s[:n - 1].rstrip() + "…"
+
+
+def group_lang_items(items: list) -> dict:
+    """Turn raw English text changes [(csv, key, old, new)] into themed sections like the
+    hand-written posts: 'new submarine UI texts', 'new weapon texts' (name + description),
+    'submarine hint text changes' (old -> new), 'removed vehicle texts' ..."""
+    buckets: dict = {}
+    weapons: dict = {}
+    # keys living in the same text group (key prefix before the last "/") as a submarine text
+    # belong to the same feature: 'hud/torpedo_run' pulls in 'hud/zigzag' and 'hud/circle'.
+    sub_dirs = {(base, key.rsplit("/", 1)[0]) for base, key, o, n in items
+                if "/" in key and (SUB_RE.search(key) or SUB_RE.search(n or o or ""))}
+    for base, key, o, n in items:
+        kind = _lang_kind(base)
+        ship_key = kind == "control help" and re.search(r"(^|[/_])ship", key, re.I) \
+            and not SUB_RE.search(key)          # explicit surface-ship help text: never pulled into 'submarine'
+        is_sub = not ship_key and (SUB_RE.search(key) or SUB_RE.search(n or o or "")
+                                   or ("/" in key and (base, key.rsplit("/", 1)[0]) in sub_dirs))
+        topic = "submarine " if is_sub else ("ship " if ship_key else "")
+        # help-page texts carry their target in the key: controls/help/ship/..., controls/help/submarine/...
+        # (a ship text may well mention 'submarine' — "Hunting submarines" — it is still a ship text)
+        mk = re.search(r"/help/(ship|submarine)(?:[/_]|$)", key)
+        if mk:
+            topic = mk.group(1) + " "
+            kind = "control help" if kind == "control" else kind
+        if key.startswith("cardicon_"):                 # profile pictures: name + description pair
+            kind = "profile picture"
+        elif base == "inf.csv":
+            if re.search(r"_\d+$", key):               # alternate names of an infantry weapon: its _shop line says it all
+                continue
+            if key.endswith("_shop") or key.startswith("weapons/"):
+                kind = "infantry weapon"
+        for rx, special in KEY_KINDS:       # armour types, transmission models ... live in units.csv
+            if rx.search(key):
+                kind = special
+                break
+        if o is None and n:
+            if kind in ("weapon", "modification", "profile picture", "infantry weapon"):   # name + description pairs
+                stem = re.sub(r"(/short|/desc|/name|_short|_desc|_shop)$", "", key)
+                w = weapons.setdefault((kind, stem), {})
+                w["desc" if re.search(r"(/desc|_desc)$", key) else "name"] = _one_line(n, 120)
+                continue
+            buckets.setdefault(("new", topic, kind), []).append(f"\"{_one_line(n, 110)}\"")
+        elif n is None:
+            buckets.setdefault(("removed", topic, kind), []).append(f"\"{_one_line(o, 80)}\"" if o else key)
+        else:
+            buckets.setdefault(("changed", topic, kind), []).append(
+                f"\"{_one_line(o, 90)}\" -> \"{_one_line(n, 90)}\"")
+    for (kind, stem), w in weapons.items():
+        name = w.get("name") or w.get("desc") or stem
+        buckets.setdefault(("new", "", kind), []).append(
+            f"\"{name}\"" + (f"\n    - \"{w['desc']}\"" if w.get("name") and w.get("desc") else ""))
+    out: dict = {}
+    for (verb, topic, kind), notes in buckets.items():
+        notes = list(dict.fromkeys(notes))
+        plural = "text" if len(notes) == 1 else "texts"
+        if verb == "changed":
+            title = f"{topic}{kind} text changes"
+        else:
+            title = f"{verb} {topic}{kind} {plural}"
+        out[title] = notes
+    return out
+
+
+INFANTRY_UNIT_RE = re.compile(r"^aces\.vromfs\.bin_u/gamedata/units/humans/([^/]+)\.blkx?$")
+REVERT_MIN_FILES = 3
+REVERT_RATIO = 0.6
+
+
+def base_of(path: str) -> str:
+    return path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+
+
+def revert_note(files: list, sha: str, parent_sha: str | None) -> list:
+    """Spot a commit that undoes its parent (the datamine author often reverts and re-adds a whole
+    update, e.g. 2.61.0.46 reverts 45 and 2.61.0.47 re-adds it). A file is 'mirrored' when its
+    additions/deletions are the parent's deletions/additions. Returns markdown lines, [] if not a revert."""
+    mine = [f for f in files if f["path"] != "version"]
+    if not parent_sha or len(mine) < REVERT_MIN_FILES or len(files) >= FILES_PER_PAGE:
+        return []
+    data = github_get(f"{API_BASE}/commits/{parent_sha}?per_page={FILES_PER_PAGE}&page=1")
+    pfiles = (data or {}).get("files") if isinstance(data, dict) else None
+    if not pfiles or len(pfiles) >= FILES_PER_PAGE:
+        return []
+    pmap = {f["filename"]: (f.get("additions", 0), f.get("deletions", 0)) for f in pfiles}
+    mirrored, other = 0, []
+    for f in mine:
+        p = pmap.get(f["path"])
+        if p and (f.get("additions", 0), f.get("deletions", 0)) == (p[1], p[0]) and (p[0] or p[1]):
+            mirrored += 1
+        else:
+            other.append(f["path"])
+    if mirrored / len(mine) < REVERT_RATIO:
+        return []
+    pmsg = (((data.get("commit") or {}).get("message") or "").splitlines() or [""])[0][:60]
+    lines = [f"- **Looks like a revert of {parent_sha[:8]}{f' ({pmsg})' if pmsg else ''}**: "
+             f"{mirrored}/{len(mine)} files mirror its changes (additions ↔ deletions)"]
+    if other:
+        short = [o.rsplit("/", 1)[-1] for o in other]
+        lines.append(f"  - not part of the revert ({len(other)}): " + ", ".join(short[:8])
+                     + (f", … (+{len(short) - 8})" if len(short) > 8 else ""))
+    return lines
+
+
+def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: str | None = None) -> dict:
+    """Detailed analysis of a commit: ordered {subject: [notes]} built from the patches.
+    Sections: one per vehicle flight/ground model, shop entries, game params, UI code, texts."""
+    out: dict[str, list] = {}
+    if resolve_names:
+        fill_missing_patches(files, sha, parent_sha)
+    rev = revert_note(files, sha, parent_sha) if resolve_names else []
+    if rev:
+        out["__revert__"] = rev
+    if sha in LARGE_COMMITS:
+        out["Large commit" + (" (partial analysis)" if LARGE_COMMITS[sha] is LARGE_WARNING_RAW else " (analysed with git)")] = list(LARGE_COMMITS[sha])
+    stems = {}
+    # Big lang files come without a patch from GitHub: rebuild it from the two raw versions.
+    missing = [f for f in files if not f.get("patch") and f.get("status") == "modified"
+               and re.match(r"^(regional-)?lang\.vromfs\.bin_u/lang/[^/]+\.csv$", f["path"])]
+    if missing and parent_sha and resolve_names:
+        for f in missing[:3]:
+            new_l, old_l = raw_lines(sha, f["path"]), raw_lines(parent_sha, f["path"])
+            if new_l and old_l:
+                so, sn = set(old_l), set(new_l)
+                f["patch"] = "@@ -1 +1 @@\n" + "\n".join(
+                    ["-" + l for l in old_l if l not in sn and l.strip()]
+                    + ["+" + l for l in new_l if l not in so and l.strip()])
+    for f in files:
+        patch, path = f.get("patch"), f["path"]
+        if not patch:
+            continue
+        m = VEHICLE_FILE_RE.match(path)
+        if m:
+            stems[path] = m.group(2)
+    lang_only, lang_files = [0], []
+    lang_items: list = []
+    code_files: list = []
+    code_paths: list = []
+    mission_groups: dict = {}
+    newv, gonev = new_vehicles(files, sha, parent_sha)
+    br_rep = br_report(files, sha, parent_sha) if resolve_names else {}
+    ids = set(stems.values()) | set(newv) | set(br_rep.get("modes", {}) and
+                                    {e for v in br_rep["modes"].values() for e, _, _ in v}) \
+        | set(br_rep.get("penalties", {}))
+    names = unit_display_names(sorted(ids), sha) if (ids and resolve_names) else {}
+    mods = {m for lst in br_rep.get("penalties", {}).values() for m, _, _ in lst}
+    mod_names = lang_names(sha, "units_modifications.csv",
+                           {m: [m, f"modification/{m}", f"{m}/short"] for m in mods}) if mods else {}
+    if br_rep:
+        out["__br__"] = format_br_report(br_rep, names, mod_names)
+    lines = []
+    for title, group in (("New vehicle(s)", newv), ("Removed vehicle(s)", gonev)):
+        if group:
+            lines.append(f"- **{title}**:")
+            for ent, (cc, facts) in group.items():
+                lines.append(f"  - **{{{{{ent}}}}}{f' [{cc}]' if cc else ''}**:")
+                lines += [f"    - {x}" for x in facts]
+    if lines:
+        out["__new__"] = lines
+    newv = {**newv, **gonev}
+    for verb, st in (("added", "added"), ("removed", "removed")):
+        ids = sorted({INFANTRY_UNIT_RE.match(f["path"]).group(1) for f in files
+                      if f.get("status") == st and INFANTRY_UNIT_RE.match(f["path"])} - set(newv))
+        # (ids already listed under "New/Removed vehicle(s)" with their tier/BR/hidden facts are not repeated)
+        if ids:
+            out.setdefault("Infantry", []).append(f"{verb}: " + ", ".join("{{" + i + "}}" for i in ids))
+
+    inf_ids = {INFANTRY_UNIT_RE.match(f["path"]).group(1) for f in files
+               if f.get("status") in ("added", "removed") and INFANTRY_UNIT_RE.match(f["path"])}
+
+    for f in files:
+        patch, path = f.get("patch"), f["path"]
+        if INFANTRY_UNIT_RE.match(path) and f.get("status") in ("added", "removed"):
+            continue                       # reported once in the "Infantry" section
+        if not patch and f.get("status") in ("added", "removed") and path.startswith("mis.vromfs.bin_u/") \
+                and path.endswith((".blk", ".blkx")):
+            n_lines = f.get("additions", 0) + f.get("deletions", 0)
+            out.setdefault("Missions", []).append(
+                f"{base_of(path)}: {f['status']} mission file ({n_lines} lines)")
+            continue
+        if not patch:
+            # GitHub omits the diff of very large changes (e.g. a damage model rewritten from
+            # scratch): say so instead of staying silent about a vehicle that clearly changed.
+            vm = VEHICLE_FILE_RE.match(path)
+            if vm and f.get("status") == "modified" and (f.get("changes") or 0) >= 400:
+                out.setdefault("{{" + vm.group(2) + "}}", []).append(
+                    f"heavily reworked: {f['changes']} lines changed (diff too large for the API)")
+            continue
+        base = path.split("/")[-1]
+        if f.get("status") == "added" and path in stems:
+            continue                       # whole new vehicle model: covered by "New vehicle(s)"
+        if path in stems:
+            subj = names.get(stems[path]) or _pretty_id(stems[path])
+            notes = [n for n in blk_notes(patch)
+                     if not (n.startswith("added addMrank") and br_rep.get("penalties"))]
+            notes = condense_loadout_notes(notes)
+            if notes:
+                out.setdefault(subj, []).extend(notes)
+        elif SHOP_PATCH_PATH_RE.search(path) or WPCOST_PATH_RE.search(path):
+            is_wp = bool(WPCOST_PATH_RE.search(path))
+            resolver = make_wpcost_resolver(sha) if is_wp else (
+                make_header_resolver(sha, path) if re.search(r"config/shop\.blkx?$", path) else None)
+            for ent, note in _shop_flag_notes(patch, resolver, any_indent=resolver is not None and not is_wp):
+                if ent in newv:
+                    continue
+                out.setdefault("{{" + ent + "}}", []).append(note)
+            for ent, prev, nxt in _shop_moves(patch):
+                if ent in newv:
+                    continue
+                txt = "moved in the shop tree: now " + (f"before {{{{{nxt}}}}}" if nxt else "last")
+                if prev:
+                    txt += f" (was after {{{{{prev}}}}})"
+                out.setdefault("{{" + ent + "}}", []).append(txt)
+        elif path.endswith("config/game_settings.blkx"):
+            gs = game_settings_notes(patch)
+            if gs:
+                out.setdefault("Game settings", []).extend(gs)
+        elif path.endswith("config/unittags.blkx"):
+            for ent, note in unittag_notes(patch, make_wpcost_resolver(sha, path)):
+                if ent in newv:
+                    continue
+                out.setdefault("{{" + ent + "}}", []).append(note)
+        elif path.startswith("mis.vromfs.bin_u/"):
+            mn = mission_notes(patch)
+            if re.search(r'(?m)^-\s*"file": "[^"]*players_adjuster_template', patch) \
+                    and not re.search(r'(?m)^\+\s*"file": "[^"]*players_adjuster_template', patch):
+                mn.insert(0, "no longer scales AI units / ticket cost with the number of players "
+                             "(players_adjuster_template removed)")
+            if f.get("status") in ("added", "removed"):
+                # a whole mission file coming or going (e.g. the Counterattack maps re-added by a revert)
+                n_lines = f.get("additions", 0) + f.get("deletions", 0) or len(patch.splitlines())
+                mn = [f"{f['status']} mission file ({n_lines} lines)"] + mn[:4]
+            sibling = sum(1 for x in files if x["path"].startswith("mis.vromfs.bin_u/") and x.get("patch"))
+            if sibling > 2 and not mn:
+                parts = path.split("/missions/", 1)[-1].split("/")
+                kind = next((k for k in ("airfields", "spawns", "battleareas") if k in parts), None)
+                grp = next((x for x in parts[::-1] if x not in ("airfields", "spawns", "battleareas")
+                            and not x.endswith(".blkx")), parts[0])
+                a = sum(1 for l in patch.splitlines() if l.startswith("+"))
+                d_ = sum(1 for l in patch.splitlines() if l.startswith("-"))
+                g = mission_groups.setdefault(grp, [0, 0, 0, set(), []])
+                g[0] += 1
+                g[1] += a
+                g[2] += d_
+                for l in patch.splitlines():       # the changed lines themselves, e.g. +"spawnAtPeriscopeDepth": true
+                    if l[:1] in "+-" and not l.startswith(("+++", "---")) and l[1:].strip():
+                        g[4].append(l[0] + " " + l[1:].strip().rstrip(","))
+                if kind:
+                    g[3].add(kind)
+                continue
+            for note in mn:
+                out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: {note}")
+            if not mn:
+                bn = blk_notes(patch)
+                for n in bn[:6]:
+                    out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: {n}")
+                if len(bn) > 6:
+                    out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: +{len(bn) - 6} more changes")
+        elif re.match(r"^regional\.vromfs\.bin_u/", path) or base == "downloadable_decals.blkx":
+            for k, v in regional_notes(path, patch).items():
+                out.setdefault(k, []).extend(v)
+        elif re.match(r"^aces\.vromfs\.bin_u/config/hangar[\w]*\.blkx$", path) and hangar_notes(patch):
+            for n in hangar_notes(patch):
+                out.setdefault("Hangar", []).append(f"{base.rsplit('.', 1)[0]}: {n}")
+        elif path.endswith("config/unlocks.blkx"):
+            for n in unlock_notes(patch):
+                out.setdefault("Unlocks", []).append(n)
+        elif path.endswith("config/workshop.blkx"):
+            for m in re.finditer(r'^\+\s+"setId": "([^"]+)"', patch, re.M):
+                out.setdefault("Workshop", []).append(f"new item set: {m.group(1)}")
+            for m in re.finditer(r'^-\s+"setId": "([^"]+)"', patch, re.M):
+                out.setdefault("Workshop", []).append(f"removed item set: {m.group(1)}")
+        elif re.match(r"^aces\.vromfs\.bin_u/", path) and path.endswith((".blkx", ".blk")):
+            stem = base.rsplit(".", 1)[0]
+            a_ = f.get("additions") if f.get("additions") is not None else sum(
+                1 for l in patch.splitlines() if l.startswith("+") and not l.startswith("+++"))
+            d_ = f.get("deletions") if f.get("deletions") is not None else sum(
+                1 for l in patch.splitlines() if l.startswith("-") and not l.startswith("---"))
+            if f.get("status") in ("added", "removed"):
+                notes = [f"{f['status']} file ({a_ + d_} lines)"]
+            elif a_ + d_ > 400:
+                notes = [f"large change: +{a_}/−{d_} lines"]
+            else:
+                notes = blk_notes(patch)
+            if "/sensors/" in path:
+                subj = f"Sensor: {stem}"
+            elif "/weapons/" in path:
+                subj = f"Weapon: {stem}"
+            elif "/weaponpresets/" in path:
+                subj = f"Weapon preset: {stem}"
+            elif "/damage_model/" in path:
+                subj = f"Damage model: {stem}"
+            elif "/levels/" in path:
+                subj = f"Level: {stem}"
+            elif "/scenes/" in path:
+                subj = f"Scene: {stem}"
+            elif "wtlibs/templates" in path:
+                subj = f"Template library: {stem}"
+            elif path.startswith("aces.vromfs.bin_u/templates/"):
+                rel = path.split("/templates/", 1)[1].rsplit(".", 1)[0]
+                subj = f"Entity templates: {rel}"
+                notes = _template_entry_notes(patch, sha, path) or notes
+            elif "/templates/" in path:
+                subj = f"Mission template: {path.split('/templates/', 1)[1].rsplit('.', 1)[0]}"
+            elif "/environments/weather" in path:
+                subj = f"Weather: {stem.replace('weather_types_', '').replace('_', ' ')}"
+                notes = condense_weather_notes(notes)
+            else:
+                subj = f"Game parameters ({base})"
+            if notes:
+                out.setdefault(subj, []).extend(notes)
+        elif path.endswith((".nut", ".das")):
+            code_files.append((base, patch))
+            code_paths.append(path)
+        elif False:
+            minus = [l[1:].strip() for l in patch.splitlines() if l.startswith("-") and l[1:].strip()]
+            plus = [l[1:].strip() for l in patch.splitlines() if l.startswith("+") and l[1:].strip()]
+            notes = [f"- {a[:90]}" for a in minus[:3]] + [f"+ {b[:90]}" for b in plus[:3]]
+            if len(minus) > 3 or len(plus) > 3:
+                notes.append(f"(… {len(minus)} lines removed, {len(plus)} added in total)")
+            if notes:
+                out.setdefault(f"Game code ({base})", []).extend(notes)
+        elif path.endswith(".csv") and re.match(r"^(regional-)?lang\.vromfs\.bin_u/", path):
+            partial = bool(f.get("patch_truncated"))   # live patches are complete; only a cut dump is not
+            text, other = _lang_notes(patch)
+            for key, o, n in text:
+                if n is None and partial:
+                    continue            # a cut diff makes 'removed' unreliable
+                if any(key.startswith(v + "_") or key == v for v in newv) \
+                        and not (base == "inf.csv" and key.endswith("_shop")):
+                    continue            # names of a brand-new vehicle: covered above (infantry weapon names are not)
+                if key.startswith("profile_header_") and o is None and n:
+                    out.setdefault("New profile header texts", []).append(f"“{n}”")
+                    continue
+                if key.startswith("shop/group/") and o is None and n:
+                    out.setdefault("New folder texts", []).append(f"“{n}”")
+                    continue
+                if key.startswith("workshop/") and o is None and n:
+                    out.setdefault("New trophy texts", []).append(f"“{n}”")
+                    continue
+                lang_items.append((base, key, o, n))
+            lang_only[0] += other
+            lang_files.append(base)
+    for section, notes in group_lang_items(lang_items).items():
+        out.setdefault(section, []).extend(notes)
+    for ent in inf_ids:                     # pure add/remove attribute noise of whole infantry units
+        key = "{{" + ent + "}}"
+        if key in out and all(re.match(r"^(tag |added |removed )", n) for n in out[key]):
+            out.pop(key)
+    ph = set()
+    for subj, notes in out.items():
+        for txt in [subj] + list(notes):
+            ph.update(re.findall(r"\{\{([^}]+)\}\}", txt))
+    if ph and resolve_names:
+        have = {k: v for k, v in names.items() if k in ph}
+        have.update(unit_display_names(sorted(ph - set(have)), sha))
+        names = {**names, **have}
+    sub = lambda t: re.sub(r"\{\{([^}]+)\}\}", lambda m: names.get(m.group(1)) or m.group(1), t)
+    renamed: dict = {}
+    for subj, notes in out.items():
+        # in-game name decorations (◊ ▄ ◄ ☢ …) mark variants of the same vehicle: drop them
+        clean = re.sub(r"^[^\w({\[_]+", "", sub(subj)) or sub(subj)
+        renamed.setdefault(clean, []).extend(sub(n) for n in notes)
+    out = {k: list(dict.fromkeys(v)) for k, v in renamed.items()}
+    if len(code_files) <= 3:
+        for base_, patch_ in code_files:
+            mapping = nut_mapping_note(patch_)
+            if mapping:
+                out.setdefault(f"Game code ({base_})", []).append(mapping)
+                continue
+            minus =[l[1:].strip() for l in patch_.splitlines() if l.startswith("-") and l[1:].strip()]
+            plus = [l[1:].strip() for l in patch_.splitlines() if l.startswith("+") and l[1:].strip()]
+            notes = [f"- {a[:90]}" for a in minus[:3]] + [f"+ {b[:90]}" for b in plus[:3]]
+            if len(minus) > 3 or len(plus) > 3:
+                notes.append(f"(… {len(minus)} lines removed, {len(plus)} added in total)")
+            if notes:
+                out.setdefault(f"Game code ({base_})", []).extend(notes)
+    elif code_files:
+        adds = sum(1 for _, pt in code_files for l in pt.splitlines() if l.startswith("+"))
+        dels = sum(1 for _, pt in code_files for l in pt.splitlines() if l.startswith("-"))
+        sample = ", ".join(b for b, _ in code_files[:6])
+        out.setdefault("Game code", []).append(
+            f"{len(code_files)} scripts modified (+{adds}/−{dels} lines): {sample}…")
+        areas: dict = {}
+        for (b, pt), pth in zip(code_files, code_paths):
+            rel = re.sub(r"^[^/]+\.vromfs\.bin_u/", "", pth).split("/")[:-1]
+            a = areas.setdefault("/".join(rel[:3]) or "(root)", [0, 0, 0, []])
+            a[0] += 1
+            a[1] += sum(1 for l in pt.splitlines() if l.startswith("+") and not l.startswith("+++"))
+            a[2] += sum(1 for l in pt.splitlines() if l.startswith("-") and not l.startswith("---"))
+            a[3].append(b.rsplit(".", 1)[0])
+        if len(areas) > 1 or len(code_files) > 6:
+            for area, (n_, ad, de, names_) in sorted(areas.items(), key=lambda kv: -kv[1][0])[:8]:
+                out["Game code"].append(f"{area}: {n_} script(s) (+{ad}/−{de}): "
+                                        + ", ".join(names_[:6]) + (f", … (+{len(names_) - 6})" if len(names_) > 6 else ""))
+        # recurring refactors are worth naming
+        blob = "\n".join(pt for _, pt in code_files)
+        if "performDelayed" in blob and "defer(" in blob:
+            out["Game code"].append("pattern: guiScene.performDelayed(...) replaced by defer(...) "
+                                    f"({len(re.findall(r'(?m)^-.*performDelayed', blob))} call sites)")
+    # missions edited in the SAME way (same changed lines) are reported once, with the lines shown
+    sig_groups: dict = {}
+    for grp, (n_files, adds, dels, kinds, lines) in ((k, tuple(v)) for k, v in mission_groups.items()):
+        small = adds + dels <= 6 * n_files and lines        # few lines: show them, group identical edits
+        sig = (tuple(sorted(set(lines))), ) if small else None
+        if sig is None:
+            out.setdefault("Missions", []).append(
+                f"{grp}: {n_files} file(s) edited (+{adds}/−{dels} lines)"
+                f"{' — ' + ', '.join(sorted(kinds)) if kinds else ''}")
+        else:
+            sig_groups.setdefault(sig, []).append(grp)
+    for (lines,), grps in sig_groups.items():
+        shown = "; ".join(lines[:4]) + (f"; … (+{len(lines) - 4})" if len(lines) > 4 else "")
+        out.setdefault("Missions", []).append(f"{', '.join(grps)}: {shown}")
+    img_groups: dict = {}
+    frames: dict = {}                      # animation frames: <dir>/<name>_NNN.png
+    for f in files:
+        if f.get("status") not in ("added", "modified") \
+                or not re.search(r"\.(png|jpg|jpeg|webp|avif|svg)$", f["path"], re.I):
+            continue
+        p, verb = f["path"], ("new" if f["status"] == "added" else "changed")
+        stem = p.rsplit("/", 1)[-1].rsplit(".", 1)[0]
+        fm = re.match(r"^(.*?)_(\d{2,4})$", stem)
+        if fm:
+            frames.setdefault((p.rsplit("/", 1)[0], fm.group(1)), []).append((verb, p, stem))
+            continue
+        label = f"{verb} submarine images" if SUB_RE.search(stem) else f"{verb} images"
+        img_groups.setdefault(label, []).append(f"[{stem}]({RAW_BASE}/{p})")
+    for (d_, name), fr in frames.items():
+        if len(fr) < 4:
+            for verb, p, stem in fr:
+                img_groups.setdefault(f"{verb} images", []).append(f"[{stem}]({RAW_BASE}/{p})")
+            continue
+        n_new = sum(1 for v, _, _ in fr if v == "new")
+        first = sorted(fr, key=lambda x: x[2])[0]
+        img_groups.setdefault("animated images", []).append(
+            f"[{name}]({RAW_BASE}/{first[1]}): {len(fr)} frames touched"
+            + (f" ({n_new} new, {len(fr) - n_new} changed)" if n_new else " (all changed)"))
+    if "Hangar" in out:                    # same change copied into every seasonal hangar config
+        byn: dict = {}
+        for line in out["Hangar"]:
+            fn, _, txt = line.partition(": ")
+            byn.setdefault(txt, []).append(fn)
+        out["Hangar"] = [f"{txt} ({fns[0]}" + (f" + {len(fns) - 1} seasonal variant(s))" if len(fns) > 1 else ")")
+                         for txt, fns in byn.items()]
+    for label, links in img_groups.items():
+        out[label] = links[:12] + ([f"+{len(links) - 12} more"] if len(links) > 12 else [])
+    for subj, notes in out.items():
+        if subj.startswith("__"):
+            continue
+        if "removed hideFeature (!Marketplace)" in notes and "added showOnlyWhenBought: true" in notes:
+            notes[:] = [n for n in notes if n not in ("removed hideFeature (!Marketplace)",
+                                                      "added showOnlyWhenBought: true")]
+            notes.append("visibility: hidden unless the player owns it or has access to the Marketplace "
+                         "→ hidden unless the player owns it")
+        if "removed showOnlyWhenBought (true)" in notes and "added hideFeature: !Marketplace" in notes:
+            notes[:] = [n for n in notes if n not in ("removed showOnlyWhenBought (true)",
+                                                      "added hideFeature: !Marketplace")]
+            notes.append("visibility: hidden unless the player owns it (all platforms) → hidden unless the "
+                         "player owns it or has access to the Marketplace (all platforms)")
+        plat = next((re.match(r"^no longer limited to platforms \((.*)\)$", n) for n in notes
+                     if n.startswith("no longer limited to platforms (")), None)
+        if plat and "added showOnlyWhenBought: true" in notes:
+            notes[:] = [n for n in notes if n != "added showOnlyWhenBought: true"
+                        and not n.startswith("no longer limited to platforms (")]
+            notes.append(f"visibility: shown on {plat.group(1)} → hidden unless the player owns it (all platforms)")
+    merged: dict = {}
+    for subj, notes in list(out.items()):
+        if subj in ("__br__", "__new__", "__revert__"):
+            continue
+        key = tuple(notes)
+        merged.setdefault(key, []).append(subj)
+    if any(len(v) > 1 for v in merged.values()):
+        keep = {k: out[k] for k in ("__revert__", "__new__", "__br__") if k in out}
+        done = set()
+        for subj, notes in out.items():
+            if subj in ("__br__", "__new__", "__revert__"):
+                continue
+            k = tuple(notes)
+            if k in done:
+                continue
+            done.add(k)
+            subjects = merged[k]
+            # 800 ships sharing one change must not become an 800-name title
+            if len(subjects) <= 4:
+                keep[", ".join(subjects)] = notes
+            else:
+                # same change on many units (e.g. a hull magnetic moment on every ship):
+                # one section, the list of units as a compact last line
+                shown = ", ".join(subjects[:40]) + (f", … (+{len(subjects) - 40})" if len(subjects) > 40 else "")
+                title = f"{len(subjects)} units/files"
+                while title in keep:            # two groups of the same size must not overwrite each other
+                    title += " "
+                keep[title] = notes + [f"applies to: {shown}"]
+        out = keep
+    if lang_only[0]:
+        out.setdefault("Localization", []).append(
+            f"{lang_only[0]} text key(s) changed only in other languages "
+            f"({len(lang_files)} lang files; big files may be partial)")
+    return out
+
+
+def format_detail_markdown(details: dict, version_line: str | None = None) -> str:
+    """Discord-style nested bullet list (copy/paste ready)."""
+    lines = []
+    if version_line:
+        lines.append(f"## {version_line}")
+    lines.extend(details.get("__revert__", []))
+    lines.extend(details.get("__new__", []))
+    lines.extend(details.get("__br__", []))
+    shown = 0
+    for subj, notes in details.items():
+        if subj in ("__br__", "__new__", "__revert__"):
+            continue
+        if shown >= MAX_REPORT_SECTIONS:
+            rest = sum(1 for k in details if k not in ("__br__", "__new__", "__revert__")) - shown
+            lines.append(f"- *… {rest} more sections not shown (DATAMINE_MAX_SECTIONS={MAX_REPORT_SECTIONS})*")
+            break
+        shown += 1
+        lines.append(f"- **{subj}**:")
+        for n in notes[:DETAIL_MAX_PER_SUBJECT]:
+            lines.append(f"  - {n}")
+        if len(notes) > DETAIL_MAX_PER_SUBJECT:
+            lines.append(f"  - *+{len(notes) - DETAIL_MAX_PER_SUBJECT} more*")
+    return "\n".join(lines)
+
+
+def version_line_from(files: list) -> str | None:
+    for f in files:
+        if f["path"] == "version" and f.get("patch"):
+            o = [l[1:] for l in f["patch"].splitlines() if l.startswith("-") and not l.startswith("---")]
+            n = [l[1:] for l in f["patch"].splitlines() if l.startswith("+") and not l.startswith("+++")]
+            if o and n:
+                return f"{o[0].strip()} -> {n[0].strip()}"
+    return None
+
+
+# --------------------------------------------------------------------------- #
+# BR report with penalty ranges (needs the full wpcost file, downloaded once) #
+# --------------------------------------------------------------------------- #
+
+BR_MODES = (("Air AB", "economicRankArcade"), ("Air RB", "economicRankHistorical"),
+            ("Air SB", "economicRankSimulation"), ("Ground AB", "economicRankTankArcade"),
+            ("Ground RB", "economicRankTankHistorical"), ("Ground SB", "economicRankTankSimulation"),
+            ("Naval AB", "economicRankShipArcade"), ("Naval RB", "economicRankShipHistorical"),
+            ("Naval SB", "economicRankShipSimulation"))
+_RAW_LINES: dict = {}
+
+
+def raw_lines(ref: str, path: str):
+    """Text lines of a repo file at `ref` (cached; None on failure)."""
+    key = (ref, path)
+    if key not in _RAW_LINES:
+        url = f"https://raw.githubusercontent.com/{REPO}/{ref}/{path}"
+        try:
+            resp = requests.get(url, headers=HEADERS, timeout=RAW_TIMEOUT)
+            resp.raise_for_status()
+            _RAW_LINES[key] = resp.text.split("\n")
+        except requests.RequestException as exc:
+            print(DIM(f"    raw fetch failed: {path}@{ref[:8]} ({exc})"))
+            _RAW_LINES[key] = None
+    return _RAW_LINES[key]
+
+
+def make_wpcost_resolver(sha: str, path: str = "char.vromfs.bin_u/config/wpcost.blkx"):
+    """resolve(line_no) -> id of the top-level entry containing that line of `path`."""
+    def resolve(ln: int):
+        lines = raw_lines(sha, path)
+        if not lines:
+            return None
+        for i in range(min(ln, len(lines)) - 1, -1, -1):
+            m = re.match(r'^  "([^"]+)": \{', lines[i])
+            if m:
+                return m.group(1)
+        return None
+    return resolve
+
+
+def _entry_span(lines: list, name: str, near: int):
+    start = None
+    for i in range(min(near, len(lines)) - 1, -1, -1):
+        if lines[i].startswith(f'  "{name}": {{'):
+            start = i
+            break
+    if start is None:
+        return None
+    end = start + 1
+    while end < len(lines) and not re.match(r"^  \}", lines[end]):
+        end += 1
+    return start, end
+
+
+def _penalties(lines: list, start: int, end: int) -> dict:
+    """{modification: addMrank} inside one wpcost entry."""
+    out, mod = {}, None
+    for i in range(start, end):
+        m = re.match(r'^      "([^"]+)": \{', lines[i])
+        if m:
+            mod = m.group(1)
+        m = re.match(r'^\s+"addMrank": (\d+)', lines[i])
+        if m and mod:
+            out[mod] = int(m.group(1))
+    return out
+
+
+def _br(rank: int) -> str:
+    return f"{rank / 3 + 1:.1f}"
+
+
+def _br_text(rank: int, pen: int) -> str:
+    lo, hi = _br(rank), _br(rank + pen)
+    return lo if pen <= 0 else f"{lo} - {hi}"
+
+
+def br_report(files: list, sha: str, parent_sha: str | None) -> dict:
+    """BR changes per game mode incl. penalty ranges, plus penalty changes per vehicle:
+    {"modes": {mode: [(vehicle_id, old_text, new_text)]}, "penalties": {vehicle_id: [(mod, old, new)]}}
+    Range upper bound = base BR + the largest addMrank (1 mrank = 1/3 BR) — an assumption that
+    matches the dev-server announcements."""
+    wf = next((f for f in files if WPCOST_PATH_RE.search(f["path"]) and f.get("patch")), None)
+    if not wf:
+        return {}
+    lines = raw_lines(sha, wf["path"])
+    if not lines:
+        return {}
+    old_rank: dict = {}      # (entry, key) -> int
+    old_pen: dict = {}       # (entry, mod) -> int | None (None = did not exist)
+    new_pen_seen: dict = {}
+    touched: dict = {}       # entry -> line number near which it lives
+    ln, mod_ctx = 0, None
+    for line in wf["patch"].splitlines():
+        if line.startswith("@@"):
+            hm = re.search(r"\+(\d+)", line)
+            ln = int(hm.group(1)) - 1 if hm else 0
+            mod_ctx = None
+            continue
+        if not line or line[0] not in "+- ":
+            continue
+        sign, body = line[0], line[1:]
+        if sign != "-":
+            ln += 1
+        mm = re.match(r'^      "([^"]+)": \{', body)
+        if mm:
+            mod_ctx = mm.group(1)
+            continue
+        mr = re.match(r'^    "(economicRank\w*)": (\d+)', body)
+        ma = re.match(r'^\s+"addMrank": (\d+)', body)
+        if not (mr or ma):
+            continue
+        entry = make_wpcost_resolver(sha)(max(ln, 1))
+        if not entry:
+            continue
+        touched.setdefault(entry, max(ln, 1))
+        if mr and sign == "-":
+            old_rank[(entry, mr.group(1))] = int(mr.group(2))
+        if ma and mod_ctx:
+            if sign == "-":
+                old_pen[(entry, mod_ctx)] = int(ma.group(1))
+            else:
+                old_pen.setdefault((entry, mod_ctx), None)
+    modes: dict = {}
+    pens: dict = {}
+    for entry, near in touched.items():
+        span = _entry_span(lines, entry, near)
+        if not span:
+            continue
+        start, end = span
+        new_pens = _penalties(lines, start, end)
+        old_pens = dict(new_pens)
+        for (e, mod), v in old_pen.items():
+            if e != entry:
+                continue
+            if v is None:
+                old_pens.pop(mod, None)
+            else:
+                old_pens[mod] = v
+        for mod in sorted(set(new_pens) | set(old_pens)):
+            if new_pens.get(mod) != old_pens.get(mod):
+                pens.setdefault(entry, []).append((mod, old_pens.get(mod), new_pens.get(mod)))
+        pen_new = max(new_pens.values(), default=0)
+        pen_old = max(old_pens.values(), default=0)
+        for label, key in BR_MODES:
+            nm = next((re.match(r'^\s+"%s": (\d+)' % key, lines[i]) for i in range(start, end)
+                       if re.match(r'^\s+"%s": (\d+)' % key, lines[i])), None)
+            if not nm:
+                continue
+            new_r = int(nm.group(1))
+            old_r = old_rank.get((entry, key), new_r)
+            o, n = _br_text(old_r, pen_old), _br_text(new_r, pen_new)
+            if o != n:
+                modes.setdefault(label, []).append((entry, o, n))
+    if not modes and not pens:
+        return {}
+    return {"modes": modes, "penalties": pens}
+
+
+def format_br_report(rep: dict, names: dict | None = None, mod_names: dict | None = None) -> list:
+    """Nested bullet lines like the dev-server announcements."""
+    names, mod_names = names or {}, mod_names or {}
+    nm = lambda e: names.get(e) or _pretty_id(e)
+    out = []
+    if rep.get("modes"):
+        out.append("- **BR changes**:")
+        # per mode: vehicles sharing the same old -> new are listed together; modes with the
+        # exact same result (Ground AB / Ground RB) are merged, like the dev-server posts do
+        by_mode: dict = {}
+        for label, _ in BR_MODES:
+            items = rep["modes"].get(label)
+            if not items:
+                continue
+            groups: dict = {}
+            for e, o, n in items:
+                groups.setdefault((o, n), []).append(nm(e))
+            by_mode[label] = groups
+        done: set = set()
+        for label, groups in by_mode.items():
+            if label in done:
+                continue
+            same = [l for l, g in by_mode.items() if g == groups]
+            done.update(same)
+            out.append(f"  - {' / '.join(same)}:")
+            for (o, n), vehicles in groups.items():
+                out.append(f"    - **{', '.join(vehicles)}**: {o} -> {n}")
+    if rep.get("penalties"):
+        out.append("- **BR penalties**:")
+        # vehicles with the identical list of penalties share one entry
+        groups = {}
+        for e, lst in rep["penalties"].items():
+            lines = []
+            for mod, o, n in lst:
+                label = mod_names.get(mod) or mod
+                if o is None:
+                    lines.append(f"added: {label} +{n / 3:.1f}")
+                elif n is None:
+                    lines.append(f"removed: {label} (was +{o / 3:.1f})")
+                else:
+                    lines.append(f"{label}: +{o / 3:.1f} -> +{n / 3:.1f}")
+            groups.setdefault(tuple(lines), []).append(nm(e))
+        for lines, vehicles in groups.items():
+            out.append(f"  - **{', '.join(vehicles)}**:")
+            out.extend(f"    - {l}" for l in lines)
+    return out
+
+
+def build_shop_details(files: list, parent_sha: str | None, sha: str) -> dict:
+    """Parsed wpcost/shop changes of a commit: from the GitHub patch, or (when GitHub omits the
+    patch of a huge diff) by comparing the raw files at the commit and at its parent."""
+    patches = {f["path"]: f["patch"] for f in files if f.get("patch")}
+    shop_details = extract_shop_details(patches, make_wpcost_resolver(sha))
+    if parent_sha:
+        for f in files:
+            p = f["path"]
+            if (WPCOST_PATH_RE.search(p) and f["status"] == "modified"
+                    and not f.get("patch") and p not in shop_details):
+                print(DIM(f"  patch missing for {p.split('/')[-1]} — comparing raw files "
+                          f"{parent_sha[:8]} → {sha[:8]} ..."))
+                parsed = diff_wpcost_via_raw(p, parent_sha, sha)
+                if parsed:
+                    shop_details[p] = parsed
+                else:
+                    print(DIM("    raw comparison gave no result."))
+    return shop_details
+
+
+def dump_commit(data: dict) -> Path:
+    """Save the RAW commit (message, parents, every file with status/counts/patch) as JSON, so a
+    commit can be studied offline or shared. Patches are trimmed to keep the file manageable."""
+    budget = DUMP_TOTAL_MAX
+    files = []
+    for f in data.get("files", []):
+        item = {k: f.get(k) for k in ("filename", "status", "additions", "deletions", "changes",
+                                       "previous_filename") if f.get(k) is not None}
+        patch = f.get("patch")
+        if patch:
+            keep = patch[:min(DUMP_PATCH_MAX, max(budget, 0))]
+            if keep:
+                item["patch"] = keep
+                budget -= len(keep)
+            if len(keep) < len(patch):
+                item["patch_truncated"] = True
+        elif f.get("status") != "removed":
+            item["patch_missing"] = True          # binary file, or diff too big for the GitHub API
+        files.append(item)
+    commit = data.get("commit") or {}
+    out = {
+        "sha": data.get("sha"), "url": data.get("html_url"),
+        "message": commit.get("message"),
+        "author": (commit.get("author") or {}).get("name"),
+        "date": (commit.get("author") or {}).get("date"),
+        "parents": [p.get("sha") for p in data.get("parents") or []],
+        "stats": data.get("stats"),
+        "files_listed": len(files), "files_list_truncated": len(files) >= FILES_PER_PAGE * FILES_MAX_PAGES,
+        "files": files,
+    }
+    DUMP_DIR.mkdir(parents=True, exist_ok=True)
+    path = DUMP_DIR / f"{str(data.get('sha'))[:8]}.json"
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(out, indent=1, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+def analyze_commit(ref: str, dump: bool = False, discord_enabled: bool = False,
+                   download_enabled: bool = False) -> int:
+    """Analyse ONE commit on demand (sha, short sha or github commit URL). Does not touch the
+    watcher's state, so it never causes or hides an automatic alert."""
+    m = re.search(r"[0-9a-f]{7,40}", ref.lower())
+    if not m:
+        print(RED(f"Not a commit sha/URL: {ref}"))
+        return 1
+    data = fetch_commit_full(m.group(0))
+    files, truncated, parent_sha = commit_files(data)
+    if files is None:
+        print(RED("Could not download that commit (wrong sha, rate limit, network?)."))
+        return 1
+    c = data["commit"]
+    commit = {"sha": data["sha"], "message": (c.get("message") or "").splitlines()[0][:200] if c.get("message") else "",
+              "author": (c.get("author") or {}).get("name", "unknown"),
+              "date": (c.get("author") or {}).get("date", ""), "url": data.get("html_url", "")}
+    shop_details = build_shop_details(files, parent_sha, commit["sha"])
+    found = normalize_categories(classify_changes(files))
+    details = detail_notes(files, commit["sha"], parent_sha=parent_sha)
+    if found or details:
+        changed_images, vehicles, big_deals = render_alert(commit, found, shop_details)
+        if details:
+            print(BOLD(YELLOW("\n🔬 DETAILED ANALYSIS (copy/paste ready)")))
+            print(format_detail_markdown(details, version_line_from(files)))
+            print()
+        if download_enabled and changed_images:
+            ok, failed = download_images(commit["sha"], changed_images)
+            print(DIM(f"  ⬇ {ok} image(s) saved, {failed} failed."))
+        if discord_enabled:
+            if DISCORD_WEBHOOK_URL:
+                send_discord_alert(commit, found, vehicles, big_deals, truncated,
+                                   collect_attachments(commit["sha"]), shop_details, details)
+            else:
+                print(YELLOW("  ⚠ no webhook configured — Discord skipped."))
+    elif files and all(f["path"] == "version" for f in files):
+        print(DIM(f"commit {commit['sha'][:8]}: version bump only — "
+                  f"{version_line_from(files) or 'no content change'} (no alert)."))
+    else:
+        print(DIM(f"commit {commit['sha'][:8]}: {len(files)} files, nothing matched the watched patterns."))
+    print(DIM(f"{len(files)} files in this commit" + (" (list truncated at 3000 by GitHub)" if truncated else "")))
+    if dump:
+        path = dump_commit(data)
+        print(GREEN(f"Raw commit saved: {path} ({path.stat().st_size // 1024} KB)"))
+    return 0
+
+
+def poll_once(download_enabled: bool = True, discord_enabled: bool = True,
+               forget_ledger: bool = False) -> int:
+    state = load_state()
+    if forget_ledger:
+        state["alerted"] = []
+    last_sha = state.get("last_sha")
+    alerted_ledger: list = list(state.get("alerted", []))
+    alerted = set(alerted_ledger)
+
+    commits = fetch_recent_commits(per_page=FETCH_DEPTH)
+    if commits is None:
+        print(RED("Could not list commits — state NOT updated, retry next cycle."))
+        return 0
+
+    if last_sha is None:
+        save_state(commits[0]["sha"], alerted_ledger)
+        print(DIM(f"First run: anchored at {commits[0]['sha'][:8]} ({len(commits)} recent commits seen)."))
+        return 0
+
+    # Walk NEWEST-FIRST and stop at the anchor. Everything ABOVE the
+    # anchor (i.e. newer) is new. The old reversed() walk collected commits
+    # OLDER than the anchor — pushing the anchor backwards every run until
+    # it fell out of the window and the watcher went blind.
+    new_commits = []
+    anchor_found = False
+    for c in commits:
+        if c["sha"] == last_sha:
+            anchor_found = True
+            break
+        new_commits.append(c)
+
+    if not anchor_found:
+        # Anchor older than the window: treat the whole window as new.
+        print(YELLOW(f"  ⚠ anchor {last_sha[:8]} older than the {len(commits)}-commit window — "
+                     f"processing all of them (some may predate it)."))
+
+    if not new_commits:
+        print(DIM("No new commits."))
+        return 0
+
+    # Chronological order (oldest first) so alerts arrive in sequence.
+    new_commits.reverse()
+
+    print(BOLD(f"\n{'=' * 60}"))
+    print(BOLD(f"{len(new_commits)} new commit(s) found in {REPO}"))
+    print(BOLD("=" * 60))
+
+    alerts = 0
+    total_downloaded = 0
+    aborted = False
+    for commit in new_commits:
+        # ---- Anti-duplicate: skip commits already sent to Discord ----
+        if commit["sha"] in alerted:
+            print(DIM(f"  commit {commit['sha'][:8]}: already alerted before — skipped (dedup ledger)."))
+            continue
+
+        files, truncated, parent_sha = fetch_commit_details(commit["sha"])
+        if files is None:
+            # API failure (e.g. rate limit): stop here and DO NOT advance the
+            # anchor, otherwise these commits would be skipped forever.
+            # The ledger is still persisted below so already-sent commits
+            # won't duplicate on the retry.
+            print(RED(f"  API failure at commit {commit['sha'][:8]} — stopping; "
+                      f"anchor kept at {last_sha[:8]}, these commits will be retried next cycle."))
+            aborted = True
+            break
+        shop_details = build_shop_details(files, parent_sha, commit["sha"])
+
+        found = normalize_categories(classify_changes(files))
+        # details are computed for EVERY commit: a text-only / settings-only commit has no
+        # watched-pattern match but still deserves an alert (e.g. game_settings, decals, event texts)
+        details = detail_notes(files, commit["sha"], parent_sha=parent_sha)
+        if found or details:
+            if truncated:
+                print(DIM("  ⚠ file list truncated by GitHub API at 3000 files — major update, partially analyzed"))
+            changed_images, vehicles, big_deals = render_alert(commit, found, shop_details)
+
+            if download_enabled and changed_images:
+                print(DIM(f"  ⬇ downloading {len(changed_images)} changed image(s) to {PICS_DIR / commit['sha'][:8]} ..."))
+                ok, failed = download_images(commit["sha"], changed_images)
+                total_downloaded += ok
+                if failed:
+                    print(DIM(f"    {failed} download(s) failed."))
+
+            if discord_enabled:
+                if DISCORD_WEBHOOK_URL:
+                    # Attach from the local folder: covers files downloaded
+                    # now AND images already present from earlier runs.
+                    attachments = collect_attachments(commit["sha"])
+                    if attachments:
+                        print(DIM(f"    attaching {len(attachments)} image(s): " +
+                                  ", ".join(p.name for p in attachments)))
+                    elif changed_images:
+                        print(DIM("    no displayable image to attach (DDS files don't render in Discord)"))
+                    print(DIM("  → sending to Discord..."))
+                    if send_discord_alert(commit, found, vehicles, big_deals, truncated, attachments,
+                                          shop_details, details):
+                        # Sent successfully -> record in the ledger so a future
+                        # replay never re-sends this commit.
+                        alerted_ledger.append(commit["sha"])
+                else:
+                    print(YELLOW("  ⚠ DATAMINE_DISCORD_WEBHOOK_URL not set — Discord alert skipped."))
+            alerts += 1
+        else:
+            note = " (list truncated — may hide content)" if truncated else ""
+            print(DIM(f"  commit {commit['sha'][:8]}: {len(files)} files{note}, nothing interesting."))
+
+    # Persist: anchor advances only if the run completed, but the ledger is
+    # saved either way (dup protection must survive aborted runs).
+    if not aborted:
+        # new_commits is oldest-first: [-1] is the NEWEST processed commit.
+        save_state(new_commits[-1]["sha"], alerted_ledger)
+        print(DIM(f"\n{alerts} alert(s) displayed this cycle."))
+        if total_downloaded:
+            print(GREEN(f"⬇ {total_downloaded} image(s) confirmed under {PICS_DIR}"))
+    else:
+        save_state(last_sha, alerted_ledger)
+        print(DIM(f"\nRun interrupted before the end — {alerts} alert(s) shown, "
+                  f"remaining commits will be picked up next run (no duplicates)."))
+    return alerts
+
+
+# --------------------------------------------------------------------------- #
+# Cron integration                                                            #
+# --------------------------------------------------------------------------- #
+
+CRON_MARK = "# wt_datamine_watch (managed by --install-cron)"
+CRON_LOG = Path(os.getenv("DATAMINE_CRON_LOG", PROJECT_PATH / "logs" / "wt_datamine_watch.log"))
+CRON_LOG_MAX = 2 * 1024 * 1024       # rotated to .1 beyond this size
+CRON_LOCK = STATE_FILE.with_suffix(".lock")
+
+
+def _crontab_read() -> str:
+    import subprocess
+    r = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
+    # "no crontab for user" exits 1 with an empty stdout: treat as an empty crontab
+    return r.stdout if r.returncode == 0 else ""
+
+
+def _crontab_write(text: str) -> bool:
+    import subprocess
+    r = subprocess.run(["crontab", "-"], input=text, capture_output=True, text=True)
+    if r.returncode != 0:
+        print(RED(f"crontab failed: {r.stderr.strip() or r.returncode}"))
+    return r.returncode == 0
+
+
+def _cron_schedule(minutes: int) -> str:
+    if 1 <= minutes <= 59:
+        return f"*/{minutes} * * * *"
+    if minutes % 60 == 0 and 60 <= minutes <= 1440:
+        return "0 * * * *" if minutes == 60 else f"0 */{minutes // 60} * * *" if minutes < 1440 else "0 0 * * *"
+    raise ValueError("interval must be 1-59 minutes, or a multiple of 60 up to 1440")
+
+
+def cron_install(minutes: int) -> int:
+    import shlex
+    try:
+        schedule = _cron_schedule(minutes)
+    except ValueError as e:
+        print(RED(str(e)))
+        return 2
+    CRON_LOG.parent.mkdir(parents=True, exist_ok=True)
+    line = (f"{schedule} {shlex.quote(sys.executable)} {shlex.quote(str(Path(__file__).resolve()))} --cron "
+            f">> {shlex.quote(str(CRON_LOG))} 2>&1 {CRON_MARK}")
+    kept = [l for l in _crontab_read().splitlines() if CRON_MARK not in l]   # replaces a previous entry
+    if not _crontab_write("\n".join(kept + [line]) + "\n"):
+        return 1
+    print(GREEN("Cron entry installed:"))
+    print(f"  {line}")
+    print(DIM(f"Log: {CRON_LOG}"))
+    if not (os.getenv("GITHUB_TOKEN") and (os.getenv("DATAMINE_DISCORD_WEBHOOK_URL")
+                                           or os.getenv("DISCORD_WEBHOOK_URL"))):
+        print(YELLOW("Reminder: cron has no shell environment — put GITHUB_TOKEN and the webhook in "
+                     f"{PROJECT_PATH / '.env'} (or ~/.env), they are read from there."))
+    return 0
+
+
+def cron_uninstall() -> int:
+    lines = _crontab_read().splitlines()
+    kept = [l for l in lines if CRON_MARK not in l]
+    if len(kept) == len(lines):
+        print(DIM("No datamine cron entry found."))
+        return 0
+    if not _crontab_write(("\n".join(kept) + "\n") if kept else ""):
+        return 1
+    print(GREEN("Cron entry removed."))
+    return 0
+
+
+def cron_status() -> int:
+    entry = [l for l in _crontab_read().splitlines() if CRON_MARK in l]
+    print(GREEN("Cron entry: installed") if entry else YELLOW("Cron entry: not installed"))
+    for l in entry:
+        print(f"  {l}")
+    if CRON_LOG.exists():
+        age = int(time.time() - CRON_LOG.stat().st_mtime)
+        print(DIM(f"Log: {CRON_LOG} (last write {age // 60} min ago, {CRON_LOG.stat().st_size // 1024} KB)"))
+    return 0
+
+
+def cron_run(args) -> int:
+    """One poll, safe to schedule: exits quietly if the previous run is still going (a big
+    update commit can take longer than the interval) and logs a timestamped line."""
+    import fcntl
+    import traceback
+    CRON_LOCK.parent.mkdir(parents=True, exist_ok=True)
+    lock = open(CRON_LOCK, "w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] previous run still active — skipped")
+        return 0
+    try:
+        if CRON_LOG.exists() and CRON_LOG.stat().st_size > CRON_LOG_MAX:
+            CRON_LOG.replace(CRON_LOG.with_suffix(CRON_LOG.suffix + ".1"))
+        print(f"[{datetime.now():%Y-%m-%d %H:%M:%S}] cron poll")
+        poll_once(download_enabled=not args.no_download, discord_enabled=not args.terminal_only,
+                  forget_ledger=args.forget_ledger)
+        return 0
+    except Exception:
+        traceback.print_exc()
+        return 1
+    finally:
+        lock.close()
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description="War Thunder datamine repo watcher (terminal + Discord)")
+    parser.add_argument("--loop", action="store_true", help="run continuously")
+    parser.add_argument("--cron", action="store_true",
+                        help="single poll for cron: locked against overlapping runs, timestamped, errors logged")
+    parser.add_argument("--install-cron", nargs="?", const=15, type=int, metavar="MINUTES",
+                        help="add/replace the crontab entry (default every 15 min; 1-59, or 60/120/... up to 1440)")
+    parser.add_argument("--uninstall-cron", action="store_true", help="remove the crontab entry")
+    parser.add_argument("--cron-status", action="store_true", help="show the crontab entry and the log state")
+    parser.add_argument("--no-download", action="store_true", help="do not download new images locally")
+    parser.add_argument("--terminal-only", action="store_true", help="skip Discord webhook")
+    parser.add_argument("--commit", metavar="SHA_OR_URL",
+                        help="analyse ONE commit now (terminal), without touching the watcher state")
+    parser.add_argument("--dump", action="store_true",
+                        help="with --commit: also save the raw commit JSON in DATAMINE_DUMP_DIR")
+    parser.add_argument("--discord", action="store_true", help="with --commit: also post to Discord")
+    parser.add_argument("--forget-ledger", action="store_true",
+                        help="clear the dedup ledger (next run re-sends everything it sees)")
+    args = parser.parse_args()
+
+    if args.install_cron is not None:
+        sys.exit(cron_install(args.install_cron))
+    if args.uninstall_cron:
+        sys.exit(cron_uninstall())
+    if args.cron_status:
+        sys.exit(cron_status())
+
+    global DISCORD_WEBHOOK_URL
+    # Fall back to the webhook of the main pipeline if the dedicated one is absent.
+    DISCORD_WEBHOOK_URL = os.getenv("DATAMINE_DISCORD_WEBHOOK_URL") or os.getenv("DISCORD_WEBHOOK_URL", "")
+
+    print(PURPLE(BOLD(f"WT Datamine Watch — watching {REPO}")))
+    if not args.no_download:
+        print(DIM(f"Changed images will be saved to {PICS_DIR} (--no-download to disable)"))
+    if args.terminal_only:
+        print(DIM("Discord: disabled (--terminal-only)"))
+    elif DISCORD_WEBHOOK_URL:
+        print(DIM("Discord: webhook active"))
+    else:
+        print(YELLOW("Discord: no webhook configured (add DATAMINE_DISCORD_WEBHOOK_URL to your .env)"))
+    if os.getenv("GITHUB_TOKEN"):
+        print(GREEN("GitHub token: active"))
+    else:
+        print(YELLOW("No GITHUB_TOKEN set — anonymous limit is 60 req/h; a backlog run can burn it. "
+                     "Strongly recommended: export GITHUB_TOKEN=ghp_xxx"))
+
+    if args.commit:
+        sys.exit(analyze_commit(args.commit, dump=args.dump, discord_enabled=args.discord,
+                                download_enabled=not args.no_download))
+
+    if args.cron:
+        sys.exit(cron_run(args))
+
+    if args.loop:
+        while True:
+            poll_once(download_enabled=not args.no_download, discord_enabled=not args.terminal_only,
+                      forget_ledger=args.forget_ledger)
+            args.forget_ledger = False  # only the first iteration forgets
+            print(DIM(f"Sleeping {POLL_INTERVAL}s... (Ctrl+C to stop)"))
+            time.sleep(POLL_INTERVAL)
+    else:
+        poll_once(download_enabled=not args.no_download, discord_enabled=not args.terminal_only,
+                  forget_ledger=args.forget_ledger)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        print(DIM("\nStopped by user."))
