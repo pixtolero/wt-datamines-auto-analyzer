@@ -745,14 +745,14 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
                           "value": value[:1024], "inline": False})
 
     if details:
-        shown = [(k, v) for k, v in details.items() if k not in ("__br__", "__new__", "__revert__")][:6]
+        shown = [(k, v) for k, v in details.items() if k not in SPECIAL_KEYS][:6]
         for subj, notes in reversed(shown):
             val = "\n".join("• " + n for n in notes[:8])
             if len(notes) > 8:
                 val += f"\n*+{len(notes) - 8} more*"
             fields.insert(0, {"name": f"🔬 {subj}"[:256], "value": val[:1024], "inline": False})
         for key, title in (("__br__", "📈 BR changes (detailed)"), ("__new__", "🆕 New vehicle(s)"),
-                           ("__revert__", "↩ Revert detected")):
+                           ("__revert__", "↩ Revert detected"), ("__highlights__", "⭐ Highlights")):
             if details.get(key):
                 fields.insert(0, {"name": title, "value": "\n".join(details[key])[:1024], "inline": False})
         fields = fields[:25]
@@ -1781,8 +1781,15 @@ def blk_notes(patch: str) -> list:
                             summ = "[" + ", ".join(strs[:8]) + (f" +{len(strs) - 8}" if len(strs) > 8 else "") + "]"
                     notes.append(f"{verb} {mo.group(1)}" + (f": {summ}" if summ else ""))
                 else:
-                    summ = _flatten_block(chunk[1:])
-                    blocks_seen.append((verb, mo.group(1), summ[:90]))
+                    body_txt = "\n".join(chunk)
+                    kids = re.findall(r'^\s{%d}"([^"]+)": \{' % (ind + 2), "\n".join(chunk[1:]), re.M) \
+                        if '"isCategory": true' in "".join(chunk[1:3]) else []
+                    if kids:                  # mission trigger group: name its triggers
+                        summ = "trigger group: " + ", ".join(kids[:6]) + (f" +{len(kids) - 6}" if len(kids) > 6 else "") \
+                            + (" — controls join-in-progress (JIP)" if "missionControlJIP" in body_txt else "")
+                    else:
+                        summ = _flatten_block(chunk[1:])
+                    blocks_seen.append((verb, mo.group(1), summ[:100]))
             elif sign in "+-" and i not in used and re.match(r'^\s*"[^"]*",?\s*$', body):
                 (list_add if sign == "+" else list_del).append(body.strip().strip(",").strip('"'))
                 used.add(i)
@@ -2096,6 +2103,7 @@ def mission_notes(patch: str) -> list:
 
 COUNTRY_CODES = {"usa": "USA", "germany": "GER", "ussr": "USSR", "britain": "GBR", "japan": "JPN",
                  "china": "CHN", "italy": "ITA", "france": "FRA", "sweden": "SWE", "israel": "ISR"}
+SPECIAL_KEYS = ("__highlights__", "__revert__", "__new__", "__br__")   # report blocks that are not ordinary sections
 ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII", 9: "IX"}
 
 
@@ -2235,6 +2243,134 @@ def _unlock_condition(o: dict) -> str:
     elif typ:
         bits.append(typ)
     return ", ".join(bits)
+
+
+def added_unlock_ids(patch: str) -> dict:
+    """{unlock id: type} of the unlocks a diff of unlocks.blkx really adds (ids that only move are ignored)."""
+    gone = set(re.findall(r'(?m)^-\s+"id": "([^"]+)"', patch))
+    ids = {o["id"]: o.get("type", "") for o in _added_unlock_objects(patch) if o.get("id") and o["id"] not in gone}
+    for ident, typ in re.findall(r'(?m)^\+\s+"id": "([^"]+)",\n(?:\+.*\n){0,3}?\+\s+"type": "([^"]+)"', patch):
+        if ident not in gone:
+            ids.setdefault(ident, typ)
+    return ids
+
+
+def _added_block_attrs(patch: str, ent: str, keys: tuple) -> dict:
+    """Top-level attributes of an entry that a diff adds as a whole block."""
+    m = re.search(r'(?ms)^\+([ ]*)"%s": \{\n(.*?)^\+\1\},?$' % re.escape(ent), patch or "")
+    if not m:
+        return {}
+    ind = m.group(1) + "  "
+    return {k: v.strip().strip('"') for k, v in
+            re.findall(r'(?m)^\+%s"(%s)": ([^{\[\n]+?),?$' % (re.escape(ind), "|".join(keys)), m.group(2))}
+
+
+_HL_DESC_RE = re.compile(r"(/desc|_desc|/short|_short|/descr|/tooltip)$")
+_HL_LANG = {"decals": ("🎨", "decal"), "titles": ("🏷️", "title"), "medals": ("🏅", "medal"),
+            "icons": ("🎨", "profile picture"), "achievements": ("🏅", "achievement"),
+            "battlepass": ("🎁", "battle pass item"), "streaks": ("🎁", "streak")}
+_HL_UNLOCK_TYPE = {"decal": "decals", "title": "titles", "medal": "medals", "icon": "icons"}
+_IMG_EXT_RE = re.compile(r"\.(png|jpe?g|webp|svg|dds)$", re.I)
+
+
+def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
+                     unlock_ids: dict, out: dict) -> list:
+    """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
+    events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
+    Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
+    hl: list = []
+    ph = lambda e: "{{" + e + "}}"
+    more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
+    shop = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/shop.blkx")), "")
+    tags = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/unittags.blkx")), "")
+
+    events: dict = {}
+    for ent, (cc, facts) in list(new_v.items())[:8]:
+        bits = [x for x in facts if x.startswith("tier ")]
+        bits += ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+        bits += [x for x in facts if x.startswith("premium:")]
+        shop_a = _added_block_attrs(shop, ent, ("event", "gift"))
+        if shop_a.get("event"):
+            bits.append(f"event {shop_a['event']}")
+            events.setdefault(shop_a["event"], []).append(ent)
+        rel = _added_block_attrs(tags, ent, ("releaseDate",)).get("releaseDate")
+        if rel:
+            bits.append("release " + rel[:10])
+        hl.append("🆕 " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(bits) if bits else ""))
+    if len(new_v) > 8:
+        hl.append(f"🆕 +{len(new_v) - 8} more new vehicle(s)")
+    if gone_v:
+        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in list(gone_v)[:8]) + more(list(gone_v), 8))
+
+    by_ent: dict = {}
+    for label, items in (br_rep.get("modes") or {}).items():
+        for e, o, n in items:
+            if e not in new_v:
+                by_ent.setdefault(e, []).append(f"{label} {o} → {n}")
+    for e, vals in list(by_ent.items())[:8]:
+        hl.append("📈 " + ph(e) + ": " + ", ".join(vals[:3]) + (f" (+{len(vals) - 3})" if len(vals) > 3 else ""))
+    if len(by_ent) > 8:
+        hl.append(f"📈 +{len(by_ent) - 8} more vehicle(s) with BR changes")
+    if br_rep.get("penalties"):
+        hl.append(f"📈 BR penalties changed on {len(br_rep['penalties'])} vehicle(s)")
+
+    ev_txt = [n for base, key, o, n in lang_items
+              if base == "special_events.csv" and o is None and n and not _HL_DESC_RE.search(key)]
+    for ev, ids in events.items():
+        hl.append(f"🎉 Event {ev}: " + ", ".join(ph(e) for e in ids))
+    if ev_txt:
+        ev_txt = list(dict.fromkeys(ev_txt))
+        hl.append("🎉 New event text: " + ", ".join(f"“{_one_line(t, 60)}”" for t in ev_txt[:4]) + more(ev_txt, 4))
+
+    named: dict = {}
+    for base, key, o, n in lang_items:
+        if base.startswith("unlocks_") and o is None and n and not _HL_DESC_RE.search(key):
+            named.setdefault(base[len("unlocks_"):-len(".csv")], []).append(n)
+    for sub, names_ in named.items():
+        if sub not in _HL_LANG:
+            continue
+        icon, label = _HL_LANG[sub]
+        names_ = list(dict.fromkeys(names_))
+        hl.append(f"{icon} New {label}{'s' if len(names_) > 1 else ''}: "
+                  + ", ".join(f"“{_one_line(t, 40)}”" for t in names_[:6]) + more(names_, 6))
+    by_type: dict = {}
+    for ident, typ in unlock_ids.items():
+        if typ in _HL_UNLOCK_TYPE and _HL_UNLOCK_TYPE[typ] not in named:     # no readable name found: show the ids
+            by_type.setdefault(typ, []).append(ident)
+    for typ, ids in by_type.items():
+        hl.append(f"{_HL_LANG[_HL_UNLOCK_TYPE[typ]][0]} {len(ids)} new {typ} unlock(s): " + ", ".join(ids[:4]) + more(ids, 4))
+
+    added = [f["path"] for f in files if f.get("status") == "added" and _IMG_EXT_RE.search(f["path"])]
+    frames = [re.sub(r"^frame_", "", Path(p).stem) for p in added if "/avatar_frames/" in p]
+    if frames:
+        hl.append("🖼️ New profile frame" + ("s" if len(frames) > 1 else "") + ": " + ", ".join(frames[:6]) + more(frames, 6))
+    decal_imgs = [p for p in added if re.search(r"/decals?/", p)]
+    if decal_imgs:
+        hl.append(f"🎨 {len(decal_imgs)} new decal image(s)")
+    art: dict = {}
+    for p_ in added:
+        m = (re.search(r"/gameuiskin/([\w]+?)_ico\.svg$", p_) or re.search(r"(?:^|/)atlases\.vromfs\.bin_u/units/([\w]+)\.png$", p_)
+             or re.search(r"(?:^|/)tex\.vromfs\.bin_u/(?:tanks|aircrafts|helicopters|ships|boats)/([\w]+)\.png$", p_))
+        if m and not m.group(1).startswith(("frame_", "cardicon_")):
+            art.setdefault(m.group(1), []).append(p_)
+    for ent, ps in list(art.items())[:6]:
+        hl.append(f"🖼️ {ph(ent)}: {len(ps)} new image file(s) (icon / tech tree / statcard art)")
+    ui: dict = {}
+    for f in files:
+        m = re.match(r"^gui\.vromfs\.bin_u/reactivegui/(?:[\w/]+/)?(\w+)\.(?:nut|das)$", f["path"])
+        if m:
+            ui[m.group(1)] = ui.get(m.group(1), 0) + (f.get("additions") or 0) + (f.get("deletions") or 0)
+    big = {k: v for k, v in ui.items() if v >= 40}
+    if sum(big.values()) >= 100:
+        hl.append("🖥️ UI scripts reworked: " + ", ".join(sorted(big, key=big.get, reverse=True)[:6])
+                  + f" ({sum(big.values())} lines changed)")
+    for n_ in out.get("Missions", []):
+        if "join-in-progress" in n_:
+            hl.append("🗺️ Mission: " + _one_line(n_, 140))
+    if out.get("New trophy texts"):
+        t = out["New trophy texts"]
+        hl.append("🏆 New trophy: " + ", ".join(t[:3]) + more(t, 3))
+    return hl
 
 
 def unlock_notes(patch: str) -> list:
@@ -2458,6 +2594,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
                 lines += [f"    - {x}" for x in facts]
     if lines:
         out["__new__"] = lines
+    new_only, gone_only = dict(newv), dict(gonev)
     newv = {**newv, **gonev}
     for verb, st in (("added", "added"), ("removed", "removed")):
         ids = sorted({INFANTRY_UNIT_RE.match(f["path"]).group(1) for f in files
@@ -2644,6 +2781,13 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
             lang_files.append(base)
     for section, notes in group_lang_items(lang_items).items():
         out.setdefault(section, []).extend(notes)
+    unlock_ids: dict = {}
+    for f in files:
+        if f["path"].endswith("char.vromfs.bin_u/config/unlocks.blkx") and f.get("patch"):
+            unlock_ids.update(added_unlock_ids(f["patch"]))
+    hl = build_highlights(files, new_only, gone_only, br_rep, lang_items, unlock_ids, out)
+    if hl:
+        out = {"__highlights__": hl, **out}
     for ent in inf_ids:                     # pure add/remove attribute noise of whole infantry units
         key = "{{" + ent + "}}"
         if key in out and all(re.match(r"^(tag |added |removed )", n) for n in out[key]):
@@ -2767,15 +2911,15 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
             notes.append(f"visibility: shown on {plat.group(1)} → hidden unless the player owns it (all platforms)")
     merged: dict = {}
     for subj, notes in list(out.items()):
-        if subj in ("__br__", "__new__", "__revert__"):
+        if subj in SPECIAL_KEYS:
             continue
         key = tuple(notes)
         merged.setdefault(key, []).append(subj)
     if any(len(v) > 1 for v in merged.values()):
-        keep = {k: out[k] for k in ("__revert__", "__new__", "__br__") if k in out}
+        keep = {k: out[k] for k in SPECIAL_KEYS if k in out}
         done = set()
         for subj, notes in out.items():
-            if subj in ("__br__", "__new__", "__revert__"):
+            if subj in SPECIAL_KEYS:
                 continue
             k = tuple(notes)
             if k in done:
@@ -2806,15 +2950,18 @@ def format_detail_markdown(details: dict, version_line: str | None = None) -> st
     lines = []
     if version_line:
         lines.append(f"## {version_line}")
+    if details.get("__highlights__"):
+        lines.append("- **⭐ Highlights**:")
+        lines.extend(f"  - {x}" for x in details["__highlights__"])
     lines.extend(details.get("__revert__", []))
     lines.extend(details.get("__new__", []))
     lines.extend(details.get("__br__", []))
     shown = 0
     for subj, notes in details.items():
-        if subj in ("__br__", "__new__", "__revert__"):
+        if subj in SPECIAL_KEYS:
             continue
         if shown >= MAX_REPORT_SECTIONS:
-            rest = sum(1 for k in details if k not in ("__br__", "__new__", "__revert__")) - shown
+            rest = sum(1 for k in details if k not in SPECIAL_KEYS) - shown
             lines.append(f"- *… {rest} more sections not shown (DATAMINE_MAX_SECTIONS={MAX_REPORT_SECTIONS})*")
             break
         shown += 1

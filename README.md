@@ -11,7 +11,7 @@ Automated **War Thunder datamine analyzer**: watches [gszabi99/War-Thunder-Datam
 ## Features
 
 - **Commit analysis**: every commit is turned into readable sections instead of a raw diff, with the changed files grouped by category.
-- **New vehicles highlighted**: tier, BR, premium / gift / hidden status and country, shown at the top of the commit and as a green badge in the commit list.
+- **Highlights first**: each commit starts with a colour-coded *Highlights* block with what matters: new vehicles (tier, BR, premium, event, release date), BR changes, events, new decals / titles / medals, profile frames, trophies, art for new vehicles, reworked UI scripts. A badge in the commit list sums it up (🆕 vehicles, 📈 BR changes, ★ events and cosmetics), and notifications quote the first lines.
 - **BR changes** (AB / RB / SB, read from `wpcost.blkx`), **shop and marketplace visibility changes**, new missions, game parameters, localization texts grouped by kind, game-code changes.
 - **Images**: changed images are downloaded and shown as thumbnails (click to open); new ones are also linked in the report.
 - **Game versions**: the sidebar shows the current *dev* version (datamine), the *WiP live* and the *regular live* versions ([War-Thunder-Live-Version](https://github.com/gszabi99/War-Thunder-Live-Version)).

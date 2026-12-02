@@ -764,6 +764,12 @@ CSS = b"""
 .chip.new { background: alpha(@success_bg_color, 0.30); color: @success_color; }
 .highlight { background: alpha(@accent_bg_color, 0.12); }
 .newveh { border-left: 4px solid @success_color; }
+.hl-new { border-left: 4px solid @success_color; }
+.hl-br { border-left: 4px solid @warning_color; }
+.hl-event { border-left: 4px solid @accent_color; }
+.hl-art { border-left: 4px solid @purple_3; }
+.hl-img { border-left: 4px solid @blue_3; }
+.hl-misc { border-left: 4px solid alpha(@window_fg_color, 0.35); }
 .sha { font-family: monospace; }
 """
 
@@ -780,6 +786,26 @@ def parse_new_vehicles(lines: list) -> list:
         if m and out:
             out[-1][1].append(m.group(1))
     return out
+
+
+HL_CLASSES = (("🆕", "hl-new"), ("📈", "hl-br"), ("🎉", "hl-event"), ("🎨", "hl-art"), ("🏷", "hl-art"),
+              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"))
+
+
+def hl_class(line: str) -> str:
+    return next((c for icon, c in HL_CLASSES if line.startswith(icon)), "hl-misc")
+
+
+def hl_summary(details: dict) -> str:
+    """Compact badge for the commit list: 🆕 new vehicles, 📈 BR changes, ★ events / decals / titles / frames…"""
+    lines = details.get("__highlights__")
+    if lines is None:                                   # result built without highlights
+        n = len(parse_new_vehicles(details.get("__new__")))
+        return f"🆕{n}" if n else ""
+    new = sum(1 for l in lines if l.startswith("🆕"))
+    br = sum(1 for l in lines if l.startswith("📈"))
+    other = sum(1 for l in lines if l.startswith(("🎉", "🎨", "🏷", "🏅", "🎁", "🏆")))
+    return " ".join(x for x in (f"🆕{new}" if new else "", f"📈{br}" if br else "", f"★{other}" if other else "") if x)
 
 
 NOTIFY_MODES = ["off", "vehicles", "notable", "all"]
@@ -818,10 +844,10 @@ class CommitRow(Adw.ActionRow):
         self.result = res
         if not res:
             return
-        nveh = len(parse_new_vehicles(res["details"].get("__new__")))
-        self.new_chip.set_visible(bool(nveh))
-        if nveh:
-            self.new_chip.set_label(tr("new_chip", n=nveh))
+        label = hl_summary(res["details"])
+        self.new_chip.set_visible(bool(label))
+        if label:
+            self.new_chip.set_label(label)
         self.chip.remove_css_class("dim")
         if res["version_only"]:
             self.chip.set_label(tr("chip_version"))
@@ -1104,6 +1130,8 @@ class Window(Adw.ApplicationWindow):
                 self._add_group(g)
             shown_sections = 0
             for subj, notes in sorted(res["details"].items(), key=lambda kv: {"__new__": 0, "__revert__": 1, "__br__": 2}.get(kv[0], 3)):
+                if subj == "__highlights__":
+                    continue                      # shown as the "Highlights" group at the top
                 if not subj.startswith("__") and shown_sections >= wt.MAX_REPORT_SECTIONS:
                     g = Adw.PreferencesGroup()
                     g.add(Adw.ActionRow(title=tr("more_sections", n=len(res["details"]) - shown_sections)))
@@ -1141,6 +1169,16 @@ class Window(Adw.ApplicationWindow):
 
     def _highlights(self, res):
         d = res["details"]
+        if d.get("__highlights__"):                       # computed by the analysis engine
+            g = Adw.PreferencesGroup(title=tr("g_highlights"))
+            for line in d["__highlights__"]:
+                r = Adw.ActionRow(title=GLib.markup_escape_text(line))
+                r.set_title_lines(0)
+                r.set_selectable(True)
+                r.add_css_class("highlight")
+                r.add_css_class(hl_class(line))
+                g.add(r)
+            return g
         rows = []
         veh = parse_new_vehicles(d.get("__new__"))
         if veh:
@@ -1368,7 +1406,12 @@ class Window(Adw.ApplicationWindow):
         msg = c["message"] or c["sha"][:7]
         veh = parse_new_vehicles(res["details"].get("__new__"))
         n = Gio.Notification.new(tr("notif_title", m=msg))
-        if veh:
+        hl = res["details"].get("__highlights__")
+        if hl:
+            body = "\n".join(hl[:3])
+            if any(l.startswith(("🆕", "📈", "🎉")) for l in hl):
+                n.set_priority(Gio.NotificationPriority.HIGH)
+        elif veh:
             body = tr("hl_new", n=len(veh), names=", ".join(v[0] for v in veh[:5]))
             n.set_priority(Gio.NotificationPriority.HIGH)
         else:
