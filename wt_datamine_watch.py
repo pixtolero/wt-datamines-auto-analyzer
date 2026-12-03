@@ -2335,6 +2335,45 @@ def sound_notes(files: list) -> list:
     return res[:8]
 
 
+def preorder_notes(lang_items: list) -> list:
+    """🛒 lines for pre-order packs spotted in the texts (regional_trophies.csv entitlements named
+    …_preorder / "Pre-order - X Pack"), with the title / decal rewards that mention them, and a
+    shorter line for the other new packs and bonuses."""
+    pre_re = re.compile(r"pre-?order|предзаказ|précommande|preordine", re.I)
+    packs, others, rewards = {}, [], {}
+    for base, key, old, new in lang_items:
+        if old or not new:
+            continue
+        m = re.match(r"^charServer/entitlement/(.+)$", key)
+        if m and base == "regional_trophies.csv":
+            if "preorder" in m.group(1) or pre_re.search(new):
+                nm = re.sub(r"^\s*pre-?order\s*[-–:]\s*", "", new, flags=re.I)
+                packs[m.group(1)] = re.sub(r"\s*Pack\s*$", "", nm).strip() or new
+            else:
+                others.append(new)
+            continue
+        m = re.match(r"^(title[\w/]*?)/desc$", key)
+        if m and pre_re.search(new):
+            pm = re.search(r"pre-?order\s*[-–:]\s*(.+?)\"?\s*Pack", new, re.I)
+            if pm:
+                rewards.setdefault(pm.group(1).strip().strip('"'), []).append(m.group(1))
+    titles = {}
+    for base, key, old, new in lang_items:
+        if not old and new and key.startswith("title/"):
+            titles[key[len("title/"):]] = new
+    hl = []
+    for ident, name in packs.items():
+        line = f"🛒 PRE-ORDER pack: {name} ({ident})"
+        rw = [titles.get(t.split("/")[0], t) for t in rewards.get(name, [])]
+        if rw:
+            line += " — reward title: " + ", ".join(rw)
+        hl.append(line)
+    if others:
+        hl.append(f"🛒 {len(others)} new pack/bonus entitlement(s): " + ", ".join(others[:4])
+                  + (f" (+{len(others) - 4} more)" if len(others) > 4 else ""))
+    return hl
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict) -> list:
     """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
@@ -2433,6 +2472,10 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
         hl.append("🏆 New trophy: " + ", ".join(t[:3]) + more(t, 3))
+    pre = preorder_notes(lang_items)
+    if pre:                                  # pre-orders go right after the new vehicles
+        k = sum(1 for l in hl if l.startswith("🆕"))
+        hl[k:k] = pre
     return hl
 
 

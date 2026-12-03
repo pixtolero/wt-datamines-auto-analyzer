@@ -769,6 +769,7 @@ CSS = b"""
 .hl-event { border-left: 4px solid @accent_color; }
 .hl-art { border-left: 4px solid @purple_3; }
 .hl-img { border-left: 4px solid @blue_3; }
+.hl-pre { border-left: 4px solid @yellow_4; background: alpha(@yellow_4, 0.12); }
 .hl-snd { border-left: 4px solid @orange_3; }
 .hl-misc { border-left: 4px solid alpha(@window_fg_color, 0.35); }
 .sha { font-family: monospace; }
@@ -790,7 +791,7 @@ def parse_new_vehicles(lines: list) -> list:
 
 
 HL_CLASSES = (("🆕", "hl-new"), ("📈", "hl-br"), ("🎉", "hl-event"), ("🎨", "hl-art"), ("🏷", "hl-art"),
-              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"))
+              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"))
 
 
 def hl_class(line: str) -> str:
@@ -805,8 +806,9 @@ def hl_summary(details: dict) -> str:
         return f"🆕{n}" if n else ""
     new = sum(1 for l in lines if l.startswith("🆕"))
     br = sum(1 for l in lines if l.startswith("📈"))
+    pre = sum(1 for l in lines if l.startswith("🛒") and "PRE-ORDER" in l)
     other = sum(1 for l in lines if l.startswith(("🎉", "🎨", "🏷", "🏅", "🎁", "🏆", "🔊")))
-    return " ".join(x for x in (f"🆕{new}" if new else "", f"📈{br}" if br else "", f"★{other}" if other else "") if x)
+    return " ".join(x for x in (f"🆕{new}" if new else "", f"📈{br}" if br else "", f"🛒{pre}" if pre else "", f"★{other}" if other else "") if x)
 
 
 NOTIFY_MODES = ["off", "vehicles", "notable", "all"]
@@ -1410,7 +1412,7 @@ class Window(Adw.ApplicationWindow):
         hl = res["details"].get("__highlights__")
         if hl:
             body = "\n".join(hl[:3])
-            if any(l.startswith(("🆕", "📈", "🎉")) for l in hl):
+            if any(l.startswith(("🆕", "📈", "🎉", "🛒")) for l in hl):
                 n.set_priority(Gio.NotificationPriority.HIGH)
         elif veh:
             body = tr("hl_new", n=len(veh), names=", ".join(v[0] for v in veh[:5]))
