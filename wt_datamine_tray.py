@@ -6,6 +6,7 @@ the com.canonical.dbusmenu protocol, both through Gio. If no StatusNotifier host
 happens and the app works as before.
 """
 import os
+import sys
 
 from gi.repository import Gio, GLib
 
@@ -102,6 +103,8 @@ class Tray:
         self._reg_ids: list = []
         self._own_id = 0
         self._watch_id = 0
+        self._have_name = False
+        self._watcher = False
         self.bus_name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
 
     # --- lifecycle -------------------------------------------------------------------------------
@@ -113,12 +116,13 @@ class Tray:
             self._reg_ids.append(self.conn.register_object(SNI_PATH, sni, self._sni_call, self._sni_get, None))
             self._reg_ids.append(self.conn.register_object(MENU_PATH, menu, self._menu_call, self._menu_get, None))
             self._own_id = Gio.bus_own_name_on_connection(
-                self.conn, self.bus_name, Gio.BusNameOwnerFlags.NONE, None, None)
+                self.conn, self.bus_name, Gio.BusNameOwnerFlags.NONE, self._name_acquired, None)
             # (re-)register whenever a StatusNotifierWatcher appears, so it also works if the panel starts later
             self._watch_id = Gio.bus_watch_name_on_connection(
                 self.conn, WATCHER, Gio.BusNameWatcherFlags.NONE, self._watcher_up, None)
             return True
-        except Exception:                                       # no session bus, bad GLib… -> no tray
+        except Exception as e:                                  # no session bus, bad GLib… -> no tray
+            print(f"tray: disabled: {e}", file=sys.stderr)
             self.conn = None
             return False
 
@@ -134,9 +138,26 @@ class Tray:
             Gio.bus_unown_name(self._own_id)
         self.conn = None
 
+    # The item may only be announced once our bus name is really ours AND a watcher exists.
+    def _name_acquired(self, conn, name):
+        self._have_name = True
+        self._register()
+
     def _watcher_up(self, conn, name, owner):
-        conn.call(WATCHER, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem",
-                  GLib.Variant("(s)", (self.bus_name,)), None, Gio.DBusCallFlags.NONE, -1, None, None, None)
+        self._watcher = True
+        self._register()
+
+    def _register(self):
+        if not (self.conn and self._have_name and self._watcher):
+            return
+
+        def done(conn, res):
+            try:
+                conn.call_finish(res)
+            except Exception as e:                       # visible with: python3 wt_datamine_gui.py
+                print(f"tray: RegisterStatusNotifierItem failed: {e}", file=sys.stderr)
+        self.conn.call(WATCHER, "/StatusNotifierWatcher", WATCHER, "RegisterStatusNotifierItem",
+                       GLib.Variant("(s)", (self.bus_name,)), None, Gio.DBusCallFlags.NONE, 5000, None, done)
 
     def set_items(self, items: list):
         """Replace the menu entries (e.g. after a language change)."""
