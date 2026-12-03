@@ -27,6 +27,10 @@ import gi  # noqa: E402
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
 from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+try:
+    from wt_datamine_tray import Tray  # noqa: E402
+except Exception:                       # the tray icon is optional
+    Tray = None
 
 APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = "1.0.0"
@@ -199,6 +203,7 @@ STRINGS = {
         "prefs_autostart": "Start at login (hidden)",
         "prefs_autostart_sub": "Starts in the background without opening the window",
         "bg_hint_title": "Still running in the background",
+        "tray_show": "Show window", "tray_check": "Check for new commits",
         "bg_hint_body": "New commits will still trigger notifications. Open the app menu and choose Quit to exit completely.",
         "about_thanks": "Data & thanks",
         "about_gaijin": "Not affiliated with, or endorsed by, Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.",
@@ -261,6 +266,7 @@ STRINGS = {
         "prefs_autostart": "Démarrer à l'ouverture de session (masquée)",
         "prefs_autostart_sub": "Démarre en arrière-plan sans ouvrir la fenêtre",
         "bg_hint_title": "Toujours actif en arrière-plan",
+        "tray_show": "Afficher la fenêtre", "tray_check": "Vérifier les nouveaux commits",
         "bg_hint_body": "Les nouveaux commits déclencheront toujours une notification. Menu de l'app → Quitter pour fermer complètement.",
         "about_thanks": "Données & remerciements",
         "about_gaijin": "Non affilié à Gaijin Entertainment ni approuvé par celle-ci. War Thunder est une marque de Gaijin Entertainment.",
@@ -368,6 +374,7 @@ STRINGS = {
         "prefs_autostart": "Avvia all'accesso (nascosta)",
         "prefs_autostart_sub": "Si avvia in background senza aprire la finestra",
         "bg_hint_title": "Ancora attivo in background",
+        "tray_show": "Mostra la finestra", "tray_check": "Controlla nuovi commit",
         "bg_hint_body": "I nuovi commit invieranno comunque notifiche. Menu dell'app → Esci per chiudere del tutto.",
         "about_thanks": "Dati e ringraziamenti",
         "about_gaijin": "Non affiliato né approvato da Gaijin Entertainment. War Thunder è un marchio di Gaijin Entertainment.",
@@ -475,6 +482,7 @@ STRINGS = {
         "prefs_autostart": "Iniciar al iniciar sesión (oculta)",
         "prefs_autostart_sub": "Se inicia en segundo plano sin abrir la ventana",
         "bg_hint_title": "Sigue activo en segundo plano",
+        "tray_show": "Mostrar ventana", "tray_check": "Buscar nuevos commits",
         "bg_hint_body": "Los commits nuevos seguirán enviando notificaciones. Menú de la app → Salir para cerrar del todo.",
         "about_thanks": "Datos y agradecimientos",
         "about_gaijin": "No está afiliado ni respaldado por Gaijin Entertainment. War Thunder es una marca de Gaijin Entertainment.",
@@ -582,6 +590,7 @@ STRINGS = {
         "prefs_autostart": "Запускать при входе (скрыто)",
         "prefs_autostart_sub": "Запускается в фоне, окно не открывается",
         "bg_hint_title": "Работает в фоне",
+        "tray_show": "Показать окно", "tray_check": "Проверить новые коммиты",
         "bg_hint_body": "Уведомления о новых коммитах продолжат приходить. Чтобы выйти полностью, выберите в меню «Выйти».",
         "about_thanks": "Данные и благодарности",
         "about_gaijin": "Не связано с Gaijin Entertainment и не одобрено ею. War Thunder — товарный знак Gaijin Entertainment.",
@@ -689,6 +698,7 @@ STRINGS = {
         "prefs_autostart": "Beim Anmelden starten (versteckt)",
         "prefs_autostart_sub": "Startet im Hintergrund, ohne das Fenster zu öffnen",
         "bg_hint_title": "Läuft weiter im Hintergrund",
+        "tray_show": "Fenster anzeigen", "tray_check": "Nach neuen Commits suchen",
         "bg_hint_body": "Neue Commits lösen weiterhin Benachrichtigungen aus. Zum vollständigen Beenden im Menü „Beenden“ wählen.",
         "about_thanks": "Daten & Dank",
         "about_gaijin": "Nicht mit Gaijin Entertainment verbunden und nicht von ihr unterstützt. War Thunder ist eine Marke von Gaijin Entertainment.",
@@ -1559,6 +1569,7 @@ class App(Adw.Application):
         super().__init__(application_id=APP_ID, flags=Gio.ApplicationFlags.DEFAULT_FLAGS)
         self.win = None
         self._held = False
+        self.tray = None
 
     # An application with no visible window would exit: hold() keeps it alive (and polling) in the background.
     def hold_bg(self):
@@ -1600,9 +1611,39 @@ class App(Adw.Application):
             act.connect("activate", cb)
             self.add_action(act)
         self.set_accels_for_action("app.quit", ["<Control>q"])
+        self._start_tray()
         show = Gio.SimpleAction.new("show-commit", GLib.VariantType.new("s"))
         show.connect("activate", lambda _a, p: self._on_show_commit(p.get_string()))
         self.add_action(show)
+
+    # System-tray icon (StatusNotifierItem): left click / "Show window" brings the window back,
+    # "Check for new commits" polls now. Silently absent when the desktop has no tray host.
+    def _start_tray(self):
+        if Tray is None:
+            return
+        self.tray = Tray(APP_ID, tr("app_title"), [
+            (tr("tray_show"), self.show_window),
+            (tr("tray_check"), self.check_now),
+            None,
+            (tr("menu_quit"), self.quit),
+        ], self.show_window)
+        self.tray.start()
+
+    def show_window(self):
+        if self.win is None:
+            self.win = Window(self)
+        self.win.present()
+
+    def check_now(self):
+        if self.win is None:
+            self.win = Window(self)
+            self.hold_bg()                    # created while hidden: keep the app alive
+        self.win.poll_now()
+
+    def do_shutdown(self):
+        if self.tray:
+            self.tray.stop()
+        Adw.Application.do_shutdown(self)
 
     def _on_show_commit(self, sha):
         if self.win:

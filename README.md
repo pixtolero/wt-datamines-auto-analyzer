@@ -60,7 +60,7 @@ The install is **per-user: no sudo, nothing outside your home directory**. It ad
 
 | What | Where |
 |---|---|
-| The two Python scripts | `~/.local/share/wt-datamines-auto-analyzer/` |
+| The three Python scripts | `~/.local/share/wt-datamines-auto-analyzer/` |
 | GUI launcher (`wt-datamines-auto-analyzer`) | `~/.local/bin/` |
 | Command-line launcher (`wt-datamines-watch`) | `~/.local/bin/` |
 | Menu entry ("WT Datamines Auto Analyzer") | `~/.local/share/applications/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop` |
@@ -74,7 +74,7 @@ To **update**, `git pull` and run `./install.sh` again.
 
 ### Run without installing
 
-Keep both scripts in the same folder (`wt_datamine_gui.py` imports `wt_datamine_watch.py`) and run:
+Keep the scripts in the same folder (`wt_datamine_gui.py` imports `wt_datamine_watch.py` and `wt_datamine_tray.py`) and run:
 
 ```bash
 python3 wt_datamine_gui.py
@@ -84,9 +84,10 @@ python3 wt_datamine_gui.py
 
 - **Closing the window keeps the app running** and checking for new commits (setting *Keep running when the window is closed*, on by default). The first time, a notification tells you how to quit for good.
 - Menu → **Run in background** hides the window on purpose; menu → **Quit** (or `Ctrl+Q`) exits completely.
-- **Bring the window back** by launching the app again from your menu, or by clicking a notification (it opens the commit directly). GTK4 has no tray icon, so there is none.
+- **Bring the window back** by launching the app again from your menu, or by clicking a notification (it opens the commit directly). There is also a **system-tray icon** (see below).
 - **Start at login (hidden)** adds an autostart entry that launches `wt-datamines-auto-analyzer --background`. You can also start it that way by hand, or from the *Start in the background* action of the menu entry.
 - **Notifications** can be set to *Off*, *New vehicles only*, *Notable commits* (default) or *Every commit*, with a test button in the preferences. Notifications for commits with new vehicles are high priority and list the vehicle names.
+- **System-tray icon**: left-click shows the window; right-click gives a menu with *Show window*, *Check for new commits* and *Quit*. It uses the StatusNotifierItem protocol (KDE Plasma, Cinnamon, XFCE, Waybar, ...); on GNOME you need the *AppIndicator and KStatusNotifierItem Support* extension. If your desktop has no tray, nothing is shown and everything else works as before. The tray icon needs the app to be installed (`./install.sh`) so the icon is found by name.
 - The *Pause* button in the sidebar suspends watching altogether.
 
 ## Uninstall

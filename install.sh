@@ -69,7 +69,7 @@ case "${1:-}" in
         ;;
 esac
 
-for f in wt_datamine_watch.py wt_datamine_gui.py \
+for f in wt_datamine_watch.py wt_datamine_gui.py wt_datamine_tray.py \
          "packaging/$APP_ID.desktop" "packaging/icons/512x512/$APP_ID.png"; do
     [ -f "$SRC/$f" ] || { echo "Missing $f next to install.sh" >&2; exit 1; }
 done
@@ -91,7 +91,7 @@ MSG
 fi
 
 mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR"
-install -m 644 "$SRC/wt_datamine_watch.py" "$SRC/wt_datamine_gui.py" "$APP_DIR/"
+install -m 644 "$SRC/wt_datamine_watch.py" "$SRC/wt_datamine_gui.py" "$SRC/wt_datamine_tray.py" "$APP_DIR/"
 for s in $ICON_SIZES; do
     mkdir -p "$ICON_THEME/${s}x${s}/apps"
     install -m 644 "$SRC/packaging/icons/${s}x${s}/$APP_ID.png" "$ICON_THEME/${s}x${s}/apps/$APP_ID.png"
