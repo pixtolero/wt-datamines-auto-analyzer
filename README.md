@@ -160,6 +160,10 @@ wt-datamines-auto-analyzer
 
 The analysis is automatic and heuristic: it reads what changed in the datamine files, so it can miss or misword things. Treat it as a quick overview, not as an official source.
 
+## Versioning
+
+Versions follow [Semantic Versioning](https://semver.org/) and are tagged on GitHub (`v1.1.0`, …). See [CHANGELOG.md](CHANGELOG.md). The current version is shown in the About window and by `wt-datamines-watch --version`.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).

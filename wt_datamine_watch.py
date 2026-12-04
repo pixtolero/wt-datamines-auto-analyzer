@@ -78,6 +78,8 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
+__version__ = "1.1.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
 API_BASE = f"https://api.github.com/repos/{REPO}"
@@ -3630,6 +3632,7 @@ def cron_run(args) -> int:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description="War Thunder datamine repo watcher (terminal + Discord)")
+    parser.add_argument("--version", action="version", version=f"wt-datamines-auto-analyzer {__version__}")
     parser.add_argument("--loop", action="store_true", help="run continuously")
     parser.add_argument("--cron", action="store_true",
                         help="single poll for cron: locked against overlapping runs, timestamped, errors logged")

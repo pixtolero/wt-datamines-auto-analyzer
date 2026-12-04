@@ -33,7 +33,17 @@ except Exception:                       # the tray icon is optional
     Tray = None
 
 APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
-APP_VERSION = "1.0.0"
+APP_VERSION = wt.__version__
+
+RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
+    "<p>Highlights, pre-orders, sounds and a system-tray icon.</p><ul>"
+    "<li>Highlights block at the top of each analysis: vehicles, BR changes, events, cosmetics</li>"
+    "<li>Pre-order packs detected and shown first</li>"
+    "<li>New sounds and sound_studio.blkx changes</li>"
+    "<li>System-tray icon with a right-click menu</li>"
+    "<li>Highlights shown as cards with bullet lists</li>"
+    "<li>Notifications work even when the app is not installed</li>"
+    "</ul>")
 APP_URL = "https://github.com/pixtolero/wt-datamines-auto-analyzer"
 START_HIDDEN = False          # set by --background: start without showing the window
 LIST_DEPTH = 40
@@ -1750,7 +1760,8 @@ class App(Adw.Application):
             developer_name="Pixtolero", version=APP_VERSION,
             comments=tr("about_comments"), website=APP_URL, issue_url=f"{APP_URL}/issues",
             license_type=Gtk.License.MIT_X11, copyright="© 2026 Pixtolero",
-            developers=["Pixtolero https://github.com/pixtolero"])
+            developers=["Pixtolero https://github.com/pixtolero"],
+            release_notes_version=APP_VERSION, release_notes=RELEASE_NOTES)
         about.add_link("War Thunder Datamine", "https://github.com/gszabi99/War-Thunder-Datamine")
         about.add_link("War-Thunder-Live-Version", "https://github.com/gszabi99/War-Thunder-Live-Version")
         about.add_acknowledgement_section(tr("about_thanks"), [
