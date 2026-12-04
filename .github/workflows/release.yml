@@ -1,0 +1,38 @@
+name: Release
+
+# Bump __version__ in wt_datamine_watch.py and add a "## [x.y.z]" section to CHANGELOG.md,
+# push to main: this creates the tag vX.Y.Z and a GitHub release with that section as its notes.
+on:
+  push:
+    branches: [main]
+    paths: [wt_datamine_watch.py, CHANGELOG.md]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read version and changelog notes
+        id: info
+        run: |
+          VERSION=$(sed -n 's/^__version__ = "\([^"]*\)".*/\1/p' wt_datamine_watch.py | head -1)
+          [ -n "$VERSION" ] || { echo "::error::__version__ not found"; exit 1; }
+          awk -v v="$VERSION" 'index($0, "## [" v "]") == 1 {f=1; next} /^## \[/ {f=0} f' CHANGELOG.md > notes.md
+          [ -s notes.md ] || { echo "::error::no CHANGELOG.md section for $VERSION"; exit 1; }
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+
+      - name: Create the release if this version has none yet
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.info.outputs.version }}
+        run: |
+          if gh release view "v$VERSION" >/dev/null 2>&1; then
+            echo "Release v$VERSION already exists, nothing to do."
+          else
+            gh release create "v$VERSION" --title "v$VERSION" --notes-file notes.md --target "$GITHUB_SHA"
+          fi

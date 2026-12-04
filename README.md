@@ -164,6 +164,8 @@ The analysis is automatic and heuristic: it reads what changed in the datamine f
 
 Versions follow [Semantic Versioning](https://semver.org/) and are tagged on GitHub (`v1.1.0`, …). See [CHANGELOG.md](CHANGELOG.md). The current version is shown in the About window and by `wt-datamines-watch --version`.
 
+**Releasing** (maintainer): bump `__version__` in `wt_datamine_watch.py`, add a `## [x.y.z]` section to `CHANGELOG.md` and push to `main`: a GitHub Action creates the tag `vx.y.z` and the release, using that changelog section as its notes.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
