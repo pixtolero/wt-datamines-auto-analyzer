@@ -773,13 +773,17 @@ CSS = b"""
 .chip.dim { background: alpha(@window_fg_color, 0.1); color: alpha(@window_fg_color, 0.7); }
 .chip.new { background: alpha(@success_bg_color, 0.30); color: @success_color; }
 .highlight { background: alpha(@accent_bg_color, 0.12); }
+.hl-card { padding: 12px 16px; border-radius: 12px; background: alpha(@window_fg_color, 0.05); }
+.hl-icon { font-size: 1.9em; }
+.hl-head { font-size: 1.25em; font-weight: 700; }
+.hl-item { font-size: 1.05em; }
 .newveh { border-left: 4px solid @success_color; }
 .hl-new { border-left: 4px solid @success_color; }
 .hl-br { border-left: 4px solid @warning_color; }
 .hl-event { border-left: 4px solid @accent_color; }
 .hl-art { border-left: 4px solid @purple_3; }
 .hl-img { border-left: 4px solid @blue_3; }
-.hl-pre { border-left: 4px solid @yellow_4; background: alpha(@yellow_4, 0.12); }
+.hl-pre { border-left: 4px solid @yellow_4; background: alpha(@yellow_4, 0.16); }
 .hl-snd { border-left: 4px solid @orange_3; }
 .hl-misc { border-left: 4px solid alpha(@window_fg_color, 0.35); }
 .sha { font-family: monospace; }
@@ -819,6 +823,53 @@ def hl_summary(details: dict) -> str:
     pre = sum(1 for l in lines if l.startswith("🛒") and "PRE-ORDER" in l)
     other = sum(1 for l in lines if l.startswith(("🎉", "🎨", "🏷", "🏅", "🎁", "🏆", "🔊")))
     return " ".join(x for x in (f"🆕{new}" if new else "", f"📈{br}" if br else "", f"🛒{pre}" if pre else "", f"★{other}" if other else "") if x)
+
+
+_SPLIT_COMMA = re.compile(r",\s+(?![^()]*\))")          # commas that are not inside parentheses
+
+
+def hl_parts(line: str):
+    """Split a highlight line ("🆕 Name (country): tier 5, BR 9.0 — note") into
+    (icon, headline, [detail items]) so it can be shown as a title plus a bullet list."""
+    icon, _, rest = line.partition(" ")
+    if not rest:
+        return "•", line, []
+    extra = ""
+    if " — " in rest:
+        rest, extra = rest.split(" — ", 1)
+    head, sep, tail = rest.partition(": ")
+    if not sep:
+        head, tail = rest, ""
+    items = []
+    if tail:
+        items = [x.strip() for x in tail.split("; ")] if "; " in tail else [x.strip() for x in _SPLIT_COMMA.split(tail)]
+    if extra:
+        items.append(extra.strip())
+    return icon, head.strip(), [i for i in items if i]
+
+
+def hl_card(line: str) -> Gtk.Widget:
+    icon, head, items = hl_parts(line)
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    card.add_css_class("hl-card")
+    card.add_css_class(hl_class(line))
+    top = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=12)
+    ic = Gtk.Label(label=icon, valign=Gtk.Align.START)
+    ic.add_css_class("hl-icon")
+    top.append(ic)
+    title = Gtk.Label(label=head, xalign=0, hexpand=True, wrap=True, wrap_mode=2, selectable=True,
+                      valign=Gtk.Align.CENTER)
+    title.add_css_class("hl-head")
+    top.append(title)
+    card.append(top)
+    if items:
+        lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin_start=40)
+        for it in items:
+            lbl = Gtk.Label(label="•  " + it, xalign=0, wrap=True, wrap_mode=2, selectable=True)
+            lbl.add_css_class("hl-item")
+            lst.append(lbl)
+        card.append(lst)
+    return card
 
 
 NOTIFY_MODES = ["off", "vehicles", "notable", "all"]
@@ -1184,13 +1235,10 @@ class Window(Adw.ApplicationWindow):
         d = res["details"]
         if d.get("__highlights__"):                       # computed by the analysis engine
             g = Adw.PreferencesGroup(title=tr("g_highlights"))
+            box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             for line in d["__highlights__"]:
-                r = Adw.ActionRow(title=GLib.markup_escape_text(line))
-                r.set_title_lines(0)
-                r.set_selectable(True)
-                r.add_css_class("highlight")
-                r.add_css_class(hl_class(line))
-                g.add(r)
+                box.append(hl_card(line))
+            g.add(box)
             return g
         rows = []
         veh = parse_new_vehicles(d.get("__new__"))
