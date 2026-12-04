@@ -1466,21 +1466,18 @@ class Window(Adw.ApplicationWindow):
         c = res["commit"]
         msg = c["message"] or c["sha"][:7]
         veh = parse_new_vehicles(res["details"].get("__new__"))
-        n = Gio.Notification.new(tr("notif_title", m=msg))
+        high = False
         hl = res["details"].get("__highlights__")
         if hl:
             body = "\n".join(hl[:3])
-            if any(l.startswith(("🆕", "📈", "🎉", "🛒")) for l in hl):
-                n.set_priority(Gio.NotificationPriority.HIGH)
+            high = any(l.startswith(("🆕", "📈", "🎉", "🛒")) for l in hl)
         elif veh:
             body = tr("hl_new", n=len(veh), names=", ".join(v[0] for v in veh[:5]))
-            n.set_priority(Gio.NotificationPriority.HIGH)
+            high = True
         else:
             first = next((v for k, v in res["details"].items() if not k.startswith("__") and v), None)
             body = first[0] if first and isinstance(first[0], str) else ", ".join(res["found"])
-        n.set_body(body[:200])
-        n.set_default_action_and_target_value("app.show-commit", GLib.Variant.new_string(c["sha"]))
-        self.get_application().send_notification(c["sha"], n)
+        self.get_application().send(c["sha"], tr("notif_title", m=msg), body[:200], c["sha"], high)
         self._toast(tr("new_commit", m=msg))
         return False
 
@@ -1562,9 +1559,7 @@ class Window(Adw.ApplicationWindow):
         save_config(cfg)
 
     def _on_notify_test(self, *_):
-        n = Gio.Notification.new(tr("app_title"))
-        n.set_body(tr("notify_test_body"))
-        self.get_application().send_notification("wt-test", n)
+        self.get_application().send("wt-test", tr("app_title"), tr("notify_test_body"))
 
     def _set_hook_status(self):
         self._hook_status.set_label(tr("prefs_discord_on") if wt.DISCORD_WEBHOOK_URL else tr("prefs_discord_off"))
@@ -1663,6 +1658,55 @@ class App(Adw.Application):
         show = Gio.SimpleAction.new("show-commit", GLib.VariantType.new("s"))
         show.connect("activate", lambda _a, p: self._on_show_commit(p.get_string()))
         self.add_action(show)
+
+    # --- notifications ---------------------------------------------------------------------------
+    # GNOME only shows (and keeps in its history) Gio.Notification for apps whose <APP_ID>.desktop is
+    # installed. Not installed (run from the source folder) -> talk to the notification service directly.
+    @staticmethod
+    def desktop_installed() -> bool:
+        dirs = [os.getenv("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")]
+        dirs += (os.getenv("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")
+        return any((Path(d) / "applications" / f"{APP_ID}.desktop").exists() for d in dirs if d)
+
+    def send(self, nid: str, title: str, body: str, sha: str = "", high: bool = False):
+        if self.desktop_installed():
+            n = Gio.Notification.new(title)
+            n.set_body(body)
+            if high:
+                n.set_priority(Gio.NotificationPriority.HIGH)
+            if sha:
+                n.set_default_action_and_target_value("app.show-commit", GLib.Variant.new_string(sha))
+            self.send_notification(nid, n)
+            return
+        try:
+            conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+            if not getattr(self, "_fdo_sub", None):          # clicking a notification opens its commit
+                self._fdo_sha: dict = {}
+                self._fdo_sub = conn.signal_subscribe(
+                    "org.freedesktop.Notifications", "org.freedesktop.Notifications", "ActionInvoked",
+                    "/org/freedesktop/Notifications", None, Gio.DBusSignalFlags.NONE, self._fdo_action)
+            def done(c, res):
+                try:
+                    self._fdo_sha[c.call_finish(res).unpack()[0]] = sha
+                except Exception as e:
+                    print(f"notification failed: {e}", file=sys.stderr)
+            conn.call("org.freedesktop.Notifications", "/org/freedesktop/Notifications",
+                      "org.freedesktop.Notifications", "Notify",
+                      GLib.Variant("(susssasa{sv}i)", (
+                          tr("app_title"), 0, APP_ID, title, body, ["default", "Open"],
+                          {"urgency": GLib.Variant("y", 2 if high else 1)}, -1)),
+                      None, Gio.DBusCallFlags.NONE, 5000, None, done)
+        except Exception as e:
+            print(f"notification failed: {e}", file=sys.stderr)
+
+    def _fdo_action(self, conn, sender, path, iface, signal, params):
+        nid, action = params.unpack()[:2]
+        sha = self._fdo_sha.get(nid)
+        if action == "default":
+            if sha:
+                self._on_show_commit(sha)
+            else:
+                self.show_window()
 
     # System-tray icon (StatusNotifierItem): left click / "Show window" brings the window back,
     # "Check for new commits" polls now. Silently absent when the desktop has no tray host.
