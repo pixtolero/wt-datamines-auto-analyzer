@@ -2,6 +2,15 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.2.1] - 2026-12-05
+
+### Fixed
+- **New vehicles, BR changes and events were missing on huge commits** (major updates): GitHub omits most diffs there, and the rebuild of the missing ones was spent on thousands of vehicle models, never reaching `shop.blkx`, `wpcost.blkx`, `unittags.blkx` and the vehicle / event texts. These key files are now always rebuilt first.
+
+### Changed
+- The vehicles beyond the first eight are listed in one compact line with their tier and BR instead of "+N more".
+- Unusual chassis (aerowagons…) are highlighted even when the shop already lists them; new infantry gets its own line (🪖); in-game name decorations are dropped in the highlights.
+
 ## [1.2.0] - 2026-12-05
 
 ### Added

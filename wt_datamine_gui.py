@@ -36,11 +36,13 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Every section of a big commit, in colour.</p><ul>"
-    "<li>New vehicle models and unusual chassis (aerowagons…) in the highlights</li>"
-    "<li>Nothing is cut any more: sections are shown in Part 1, Part 2… tabs</li>"
-    "<li>Colour-coded categories and +/−/≠ tags on every change</li>"
-    "<li>Long sections fold behind a &quot;Show N more&quot; row</li>"
+    "<p>Every new vehicle of a major update, found again.</p><ul>"
+    "<li>Fix: new vehicles, BR changes and events are now found in huge commits "
+    "(shop, wpcost and unit texts are always read first)</li>"
+    "<li>All new vehicles listed with tier and BR, infantry on its own line</li>"
+    "<li>Unusual chassis (aerowagons&#8230;) and new vehicle models in the highlights</li>"
+    "<li>Nothing is cut any more: sections are shown in Part 1, Part 2&#8230; tabs</li>"
+    "<li>Colour-coded categories and +/&#8722;/&#8800; tags on every change</li>"
     "<li>Discord: option to send only the highlights</li>"
     "</ul>")
 APP_URL = "https://github.com/pixtolero/wt-datamines-auto-analyzer"
@@ -847,7 +849,7 @@ def parse_new_vehicles(lines: list) -> list:
 
 
 HL_CLASSES = (("🆕", "hl-new"), ("📈", "hl-br"), ("🎉", "hl-event"), ("🎨", "hl-art"), ("🏷", "hl-art"),
-              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"), ("🚂", "hl-new"), ("🧩", "hl-new"))
+              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"), ("🚂", "hl-new"), ("🧩", "hl-new"), ("🪖", "hl-new"))
 
 
 def hl_class(line: str) -> str:
@@ -863,7 +865,7 @@ def hl_summary(details: dict) -> str:
     new = sum(1 for l in lines if l.startswith("🆕"))
     br = sum(1 for l in lines if l.startswith("📈"))
     pre = sum(1 for l in lines if l.startswith("🛒") and "PRE-ORDER" in l)
-    other = sum(1 for l in lines if l.startswith(("🎉", "🎨", "🏷", "🏅", "🎁", "🏆", "🔊", "🚂", "🧩")))
+    other = sum(1 for l in lines if l.startswith(("🎉", "🎨", "🏷", "🏅", "🎁", "🏆", "🔊", "🚂", "🧩", "🪖")))
     return " ".join(x for x in (f"🆕{new}" if new else "", f"📈{br}" if br else "", f"🛒{pre}" if pre else "", f"★{other}" if other else "") if x)
 
 

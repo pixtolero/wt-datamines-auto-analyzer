@@ -78,7 +78,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.2.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.2.1"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -479,25 +479,39 @@ LOCAL_DIFF_MAX_FILES = 40       # at most this many omitted diffs are rebuilt pe
 LOCAL_DIFF_MAX_LINES = 30000    # ... and only for files whose change is not absurdly big
 
 
+# Files that decide what a commit is about (new vehicles, BR, events, packs, unlocks): their patch is
+# rebuilt first and does not count against LOCAL_DIFF_MAX_FILES, whatever size GitHub reports.
+KEY_PATCH_RE = re.compile(
+    r"^(?:char\.vromfs\.bin_u/config/(?:shop|wpcost|unittags|unlocks|game_settings)\.blkx"
+    r"|lang\.vromfs\.bin_u/lang/(?:units|unlocks_[\w]+)\.csv"
+    r"|regional-lang\.vromfs\.bin_u/lang/(?:special_events|regional_trophies|regional_titles|regional_decals)\.csv"
+    r"|regional\.vromfs\.bin_u/config/(?:unlocks_ext|decals_ext|gui_regional)\.blkx)$")
+
+
 def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
-    """GitHub leaves out the patch of very large changes. For the files that matter (vehicle models,
-    unlocks, texts, shop...) download both revisions and diff them here, so the usual analysis applies.
-    Smallest changes first, vehicles before the rest. Returns how many patches were rebuilt."""
+    """GitHub leaves out the patch of very large changes. Download both revisions of the files that
+    matter and diff them here, so the usual analysis applies. Key files (shop, wpcost, unittags,
+    vehicle / event texts) always come first and are never crowded out by the thousands of vehicle
+    models of a major update; then the smallest vehicle diffs, up to LOCAL_DIFF_MAX_FILES.
+    Returns how many patches were rebuilt."""
     if not parent_sha:
         return 0
-    cand = [f for f in files
-            if not f.get("patch") and f.get("status") == "modified"
-            and DETAIL_PATH_RE.search(f["path"]) and f["path"] != "version"
+    missing = [f for f in files if not f.get("patch") and f.get("status") == "modified" and f["path"] != "version"]
+    key = [f for f in missing if KEY_PATCH_RE.match(f["path"])]
+    cand = [f for f in missing if f not in key and DETAIL_PATH_RE.search(f["path"])
             and 0 < (f.get("changes") or 0) <= LOCAL_DIFF_MAX_LINES]
     cand.sort(key=lambda f: (not VEHICLE_FILE_RE.match(f["path"]), f.get("changes") or 0))
     done = 0
-    for f in cand[:LOCAL_DIFF_MAX_FILES]:
+    for f in key + cand[:LOCAL_DIFF_MAX_FILES]:
         new, old = raw_lines(sha, f["path"]), raw_lines(parent_sha, f["path"])
         if new is None or old is None:
             continue
         patch = _local_unified_diff(old, new)
         if patch:
             f["patch"] = patch
+            f["additions"] = sum(1 for l in patch.splitlines() if l.startswith("+"))
+            f["deletions"] = sum(1 for l in patch.splitlines() if l.startswith("-"))
+            f["changes"] = f["additions"] + f["deletions"]
             done += 1
     return done
 
@@ -2399,14 +2413,14 @@ def unit_model_notes(files: list, new_v: dict) -> list:
         m = _UNIT_FILE_RE.search(f["path"])
         if m and m.group(1) not in _NOT_VEHICLE_DIRS and m.group(2) not in ids:
             ids.append(m.group(2))
-    ids = [i for i in ids if i not in new_v]
-    if not ids:
-        return []
     ph = lambda e: "{{" + e + "}}"
     more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
-    unusual = [i for i in ids if _UNUSUAL_RE.search(i)]
+    unusual = [i for i in dict.fromkeys(ids + list(new_v)) if _UNUSUAL_RE.search(i)]   # also when the shop lists them
+    ids = [i for i in ids if i not in new_v]
     scenery = [i for i in ids if i not in unusual and (_AI_ID_RE.search(i) or _SCENERY_RE.search(i))]
     playable = [i for i in ids if i not in unusual and i not in scenery]
+    if not (unusual or scenery or playable):
+        return []
     hl = []
     if unusual:
         hl.append("🚂 Unusual vehicle" + ("s" if len(unusual) > 1 else "") + " (aero / rail-car type chassis): "
@@ -2470,6 +2484,10 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     shop = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/shop.blkx")), "")
     tags = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/unittags.blkx")), "")
 
+    inf_set = {m.group(2) for f in files if f.get("status") == "added"
+               for m in [_UNIT_FILE_RE.search(f["path"])] if m and m.group(1) in _NOT_VEHICLE_DIRS}
+    inf_new = {k: v for k, v in new_v.items() if k in inf_set}             # infantry: own line, not a vehicle
+    new_all, new_v = new_v, {k: v for k, v in new_v.items() if k not in inf_set}
     events: dict = {}
     for ent, (cc, facts) in list(new_v.items())[:8]:
         bits = [x for x in facts if x.startswith("tier ")]
@@ -2484,7 +2502,15 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             bits.append("release " + rel[:10])
         hl.append("🆕 " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(bits) if bits else ""))
     if len(new_v) > 8:
-        hl.append(f"🆕 +{len(new_v) - 8} more new vehicle(s)")
+        rest_v = list(new_v.items())[8:]
+        brief = []
+        for ent, (cc, facts) in rest_v[:40]:
+            tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+            brief.append(ph(ent) + (f" [{cc}]" if cc else "") + (" (" + " · ".join(tb) + ")" if tb else ""))
+        hl.append(f"🆕 {len(rest_v)} more new vehicle(s): " + ", ".join(brief) + more(rest_v, 40))
+    for ent, (cc, facts) in inf_new.items():
+        tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+        hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
     if gone_v:
         hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in list(gone_v)[:8]) + more(list(gone_v), 8))
 
@@ -2557,7 +2583,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
         hl.append("🏆 New trophy: " + ", ".join(t[:3]) + more(t, 3))
-    pre = unit_model_notes(files, new_v) + preorder_notes(lang_items)
+    pre = unit_model_notes(files, new_all) + preorder_notes(lang_items)
     if pre:                                  # unusual / new models and pre-orders go right after the new vehicles
         k = sum(1 for l in hl if l.startswith("🆕"))
         hl[k:k] = pre
@@ -2993,10 +3019,12 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
         names = {**names, **have}
     sub = lambda t: re.sub(r"\{\{([^}]+)\}\}", lambda m: names.get(m.group(1)) or m.group(1), t)
     renamed: dict = {}
+    nodeco = lambda n: re.sub(r"^[^\w({\[_]+", "", n) or n
+    sub_hl = lambda t: re.sub(r"\{\{([^}]+)\}\}", lambda m: nodeco(names.get(m.group(1)) or m.group(1)), t)
     for subj, notes in out.items():
         # in-game name decorations (◊ ▄ ◄ ☢ …) mark variants of the same vehicle: drop them
         clean = re.sub(r"^[^\w({\[_]+", "", sub(subj)) or sub(subj)
-        renamed.setdefault(clean, []).extend(sub(n) for n in notes)
+        renamed.setdefault(clean, []).extend((sub_hl if subj == "__highlights__" else sub)(n) for n in notes)
     out = {k: list(dict.fromkeys(v)) for k, v in renamed.items()}
     if len(code_files) <= 3:
         for base_, patch_ in code_files:
