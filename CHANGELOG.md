@@ -2,6 +2,18 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.3.1] - 2026-12-05
+
+### Added
+- **Relevant images in the highlights**: the statcard and tech-tree art of the new vehicles, avatar frames and decals are shown as a gallery under the highlights (and are no longer repeated in the images section).
+- Discord *highlights only* also attaches these images (up to 9; the first one is shown in the embed).
+
+### Changed
+- **No more "+N more"**: the highlights list every vehicle (with tier, BR, premium and release date), every BR change, sound, event text, unlock, frame, art and trophy instead of the first few. Sections show all their notes (a section of more than 300 notes folds the rest behind one *Show N more* row).
+- Rare finds (unusual chassis such as aerowagons, pre-orders) now come first in the highlights.
+- *Copy as Markdown* and the file attached to Discord contain the complete analysis (no 300-section / 14-note limit).
+- Discord *highlights only*: a highlight longer than one embed field continues in further fields, and when there are more highlights than an embed can hold, the complete list is attached as `highlights_<sha>.md`.
+
 ## [1.3.0] - 2026-12-05
 
 ### Added

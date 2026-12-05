@@ -78,7 +78,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.3.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.3.1"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -112,6 +112,7 @@ load_env_file()
 # Webhook from environment / .env only — never hardcode it here (public repo!).
 DISCORD_WEBHOOK_URL = os.getenv("DATAMINE_DISCORD_WEBHOOK_URL", "")
 # Send only the "Highlights" (compact embed, no file lists / images / full analysis) to the webhook.
+DISCORD_FILE_MAX = 8 * 1024 * 1024        # attachments stay well under Discord's file size limit
 DISCORD_HIGHLIGHTS_ONLY = os.getenv("DATAMINE_DISCORD_HIGHLIGHTS_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
 STATE_FILE = Path(os.getenv("DATAMINE_STATE_FILE", Path.home() / ".cache" / "wt_datamine_last_sha.json"))
@@ -719,6 +720,14 @@ def fit_embed(embed: dict, note_full: bool = False) -> None:
                                 + "full analysis in the attached analysis_*.md file"})
 
 
+def highlight_attachments(sha: str, entries: list, limit: int = 9) -> list:
+    """Local files of the highlight images ("label|path" entries) that Discord can display."""
+    paths = [e.split("|", 1)[1] for e in entries if "|" in e]
+    paths = [p for p in paths if IMAGE_EXT_RE.search(p)][:limit]
+    download_images(sha, paths)
+    return [f for f in (PICS_DIR / sha[:8] / p for p in paths) if f.is_file()]
+
+
 def split_highlight(line: str):
     """"🆕 Name (country): tier 5, BR 9.0 — note" -> ("🆕", "Name (country)", ["tier 5", "BR 9.0", "note"])."""
     icon, _, rest = line.partition(" ")
@@ -740,12 +749,23 @@ def split_highlight(line: str):
 
 
 def highlight_fields(lines: list) -> list:
-    """One embed field per highlight: icon + headline as the name, the details as bullets."""
+    """Embed fields: icon + headline as the name, the details as bullets. A highlight longer than the
+    1024 characters of one field continues in further fields (name suffixed "(2/3)"): nothing is cut."""
     fields = []
-    for line in lines[:20]:
+    for line in lines:
         icon, head, items = split_highlight(line)
-        value = "\n".join("• " + i for i in items) or "\u200b"
-        fields.append({"name": f"{icon} {head}"[:256], "value": value[:1024], "inline": False})
+        chunks, cur, size = [], [], 0
+        for it in items:
+            bullet = "• " + it
+            if cur and size + len(bullet) + 1 > 1000:
+                chunks.append(cur)
+                cur, size = [], 0
+            cur.append(bullet[:1000])
+            size += len(bullet) + 1
+        chunks.append(cur)
+        for i, ch in enumerate(chunks):
+            name = f"{icon} {head}" if i == 0 else f"↳ {head} ({i + 1}/{len(chunks)})"
+            fields.append({"name": name[:256], "value": "\n".join(ch) or "\u200b", "inline": False})
     return fields
 
 
@@ -760,9 +780,10 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
         if not hl:
             print(DIM("  Discord: highlights-only mode and no highlight in this commit, nothing sent."))
             return True
-        found, shop_details, vehicle_names, big_deals, attachments, truncated = {}, None, [], [], [], False
+        found, shop_details, vehicle_names, big_deals, truncated = {}, None, [], [], False
+        attachments = highlight_attachments(commit["sha"], details.get("__images__") or [])
         details = {"__highlights__": hl}
-    fields = []
+    fields, all_fields = [], None
     for category, entries in found.items():
         names_extract = EXTRACTORS.get(category)
         names = names_extract(entries) if names_extract else []
@@ -815,6 +836,7 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
                     fields[0:0] = highlight_fields(details[key])
                     continue
                 fields.insert(0, {"name": title, "value": "\n".join(details[key])[:1024], "inline": False})
+        all_fields = fields                  # what the embed cannot hold goes in the attached file
         fields = fields[:25]
 
     description = commit["message"][:300]
@@ -844,8 +866,15 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
     # complete analysis as a markdown attachment instead (nothing is lost).
     md_bytes = b""
     if details and not hl_only:
-        md_bytes = format_detail_markdown(details, None).encode("utf-8")
-    fit_embed(embed, note_full=bool(md_bytes))
+        md_bytes = format_detail_markdown(details, None, full=True).encode("utf-8")
+    elif hl_only and (len(all_fields or fields) > 25 or _embed_size({**embed, "fields": all_fields or fields}) > EMBED_TOTAL_MAX):
+        # more highlights than one embed can hold: the complete list goes in an attached file
+        md_bytes = ("# Highlights\n\n" + "\n".join(f"- {l}" for l in details["__highlights__"])).encode("utf-8")
+    md_bytes = md_bytes[:DISCORD_FILE_MAX]
+    if hl_only and md_bytes:
+        embed["description"] = (embed.get("description") or "") + \
+            f"\n\n📎 All {len(details['__highlights__'])} highlights are in the attached file."
+    fit_embed(embed, note_full=bool(md_bytes) and not hl_only)
 
     payload = {"username": "WT Datamine Watch", "embeds": [embed]}
 
@@ -858,7 +887,7 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
             files.append((f"files[{i}]", (p.name, p.read_bytes(), mime)))
         if md_bytes:
             files.append((f"files[{len(attachments)}]",
-                          (f"analysis_{commit['sha'][:8]}.md", md_bytes, "text/markdown")))
+                          (f"{'highlights' if hl_only else 'analysis'}_{commit['sha'][:8]}.md", md_bytes, "text/markdown")))
         return files
 
     def post():
@@ -2163,7 +2192,7 @@ def mission_notes(patch: str) -> list:
 
 COUNTRY_CODES = {"usa": "USA", "germany": "GER", "ussr": "USSR", "britain": "GBR", "japan": "JPN",
                  "china": "CHN", "italy": "ITA", "france": "FRA", "sweden": "SWE", "israel": "ISR"}
-SPECIAL_KEYS = ("__highlights__", "__revert__", "__new__", "__br__")   # report blocks that are not ordinary sections
+SPECIAL_KEYS = ("__highlights__", "__images__", "__revert__", "__new__", "__br__")   # report blocks that are not ordinary sections
 ROMAN = {1: "I", 2: "II", 3: "III", 4: "IV", 5: "V", 6: "VI", 7: "VII", 8: "VIII", 9: "IX"}
 
 
@@ -2369,14 +2398,13 @@ def sound_notes(files: list) -> list:
                 snd = [x for x in found if x[2].get("event") or x[2].get("path") and x[1] not in banks]
                 if snd:
                     names = []
-                    for _, n, a in snd[:4]:
+                    for _, n, a in snd:
                         extra = ", ".join(f"{k}={a[k]}" for k in ("event", "path", "time") if k in a)
                         names.append(f"{n} ({extra})" if extra else n)
                     hl.append(f"🔊 {len(snd)} {word} sound entr{'y' if len(snd) == 1 else 'ies'} in sound_studio.blkx: "
-                              + "; ".join(names) + (f" (+{len(snd) - 4} more)" if len(snd) > 4 else ""))
+                              + "; ".join(names))
                 if banks:
-                    hl.append(f"🔊 {len(banks)} {word} sound bank(s): " + ", ".join(banks[:6])
-                              + (f" (+{len(banks) - 6} more)" if len(banks) > 6 else ""))
+                    hl.append(f"🔊 {len(banks)} {word} sound bank(s): " + ", ".join(banks))
             continue
         olds, news = {}, {}
         for ln in patch.splitlines():
@@ -2386,13 +2414,15 @@ def sound_notes(files: list) -> list:
         for key, nv in news.items():
             ov = olds.get(key)
             if ov and ov != nv and key not in ("sound_pathStudio_unused",):
-                hl.append(f"🔊 Sound changed in {base}: {key} {ov[0]} → {nv[0]}"
-                          + (f" (+{len(nv) - 1} more)" if len(nv) > 1 else ""))
+                if len(ov) == len(nv):
+                    hl.append(f"🔊 Sound changed in {base}: " + "; ".join(dict.fromkeys(f"{key} {a} → {b}" for a, b in zip(ov, nv) if a != b)))
+                else:
+                    hl.append(f"🔊 Sound changed in {base}: {key} {', '.join(ov)} → {', '.join(nv)}")
     seen, res = set(), []
     for l in hl:
         if l not in seen:
             seen.add(l); res.append(l)
-    return res[:8]
+    return res
 
 
 _UNIT_FILE_RE = re.compile(r"(?:^|/)gamedata/units/([a-z_]+)/(\w+)\.blkx$")
@@ -2424,13 +2454,13 @@ def unit_model_notes(files: list, new_v: dict) -> list:
     hl = []
     if unusual:
         hl.append("🚂 Unusual vehicle" + ("s" if len(unusual) > 1 else "") + " (aero / rail-car type chassis): "
-                  + ", ".join(ph(i) for i in unusual[:6]) + more(unusual, 6))
+                  + ", ".join(ph(i) for i in unusual))
     if playable:
         hl.append(f"🧩 {len(playable)} new vehicle model(s) in the files, not in the shop yet: "
-                  + ", ".join(ph(i) for i in playable[:8]) + more(playable, 8))
+                  + ", ".join(ph(i) for i in playable))
     if scenery:
         hl.append(f"🛰️ {len(scenery)} new AI / scenery model(s): "
-                  + ", ".join(scenery[:5]) + more(scenery, 5))
+                  + ", ".join(scenery))
     return hl
 
 
@@ -2468,13 +2498,12 @@ def preorder_notes(lang_items: list) -> list:
             line += " — reward title: " + ", ".join(rw)
         hl.append(line)
     if others:
-        hl.append(f"🛒 {len(others)} new pack/bonus entitlement(s): " + ", ".join(others[:4])
-                  + (f" (+{len(others) - 4} more)" if len(others) > 4 else ""))
+        hl.append(f"🛒 {len(others)} new pack/bonus entitlement(s): " + ", ".join(others))
     return hl
 
 
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
-                     unlock_ids: dict, out: dict) -> list:
+                     unlock_ids: dict, out: dict, img_out: list | None = None) -> list:
     """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
     events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
     Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
@@ -2489,7 +2518,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     inf_new = {k: v for k, v in new_v.items() if k in inf_set}             # infantry: own line, not a vehicle
     new_all, new_v = new_v, {k: v for k, v in new_v.items() if k not in inf_set}
     events: dict = {}
-    for ent, (cc, facts) in list(new_v.items())[:8]:
+    for ent, (cc, facts) in new_v.items():
         bits = [x for x in facts if x.startswith("tier ")]
         bits += ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
         bits += [x for x in facts if x.startswith("premium:")]
@@ -2501,28 +2530,19 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         if rel:
             bits.append("release " + rel[:10])
         hl.append("🆕 " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(bits) if bits else ""))
-    if len(new_v) > 8:
-        rest_v = list(new_v.items())[8:]
-        brief = []
-        for ent, (cc, facts) in rest_v[:40]:
-            tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
-            brief.append(ph(ent) + (f" [{cc}]" if cc else "") + (" (" + " · ".join(tb) + ")" if tb else ""))
-        hl.append(f"🆕 {len(rest_v)} more new vehicle(s): " + ", ".join(brief) + more(rest_v, 40))
     for ent, (cc, facts) in inf_new.items():
         tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
         hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
     if gone_v:
-        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in list(gone_v)[:8]) + more(list(gone_v), 8))
+        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in gone_v))
 
     by_ent: dict = {}
     for label, items in (br_rep.get("modes") or {}).items():
         for e, o, n in items:
             if e not in new_v:
                 by_ent.setdefault(e, []).append(f"{label} {o} → {n}")
-    for e, vals in list(by_ent.items())[:8]:
-        hl.append("📈 " + ph(e) + ": " + ", ".join(vals[:3]) + (f" (+{len(vals) - 3})" if len(vals) > 3 else ""))
-    if len(by_ent) > 8:
-        hl.append(f"📈 +{len(by_ent) - 8} more vehicle(s) with BR changes")
+    for e, vals in by_ent.items():
+        hl.append("📈 " + ph(e) + ": " + ", ".join(vals))
     if br_rep.get("penalties"):
         hl.append(f"📈 BR penalties changed on {len(br_rep['penalties'])} vehicle(s)")
 
@@ -2532,7 +2552,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         hl.append(f"🎉 Event {ev}: " + ", ".join(ph(e) for e in ids))
     if ev_txt:
         ev_txt = list(dict.fromkeys(ev_txt))
-        hl.append("🎉 New event text: " + ", ".join(f"“{_one_line(t, 60)}”" for t in ev_txt[:4]) + more(ev_txt, 4))
+        hl.append("🎉 New event text: " + ", ".join(f"“{_one_line(t, 400)}”" for t in ev_txt))
 
     named: dict = {}
     for base, key, o, n in lang_items:
@@ -2544,18 +2564,18 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         icon, label = _HL_LANG[sub]
         names_ = list(dict.fromkeys(names_))
         hl.append(f"{icon} New {label}{'s' if len(names_) > 1 else ''}: "
-                  + ", ".join(f"“{_one_line(t, 40)}”" for t in names_[:6]) + more(names_, 6))
+                  + ", ".join(f"“{_one_line(t, 400)}”" for t in names_))
     by_type: dict = {}
     for ident, typ in unlock_ids.items():
         if typ in _HL_UNLOCK_TYPE and _HL_UNLOCK_TYPE[typ] not in named:     # no readable name found: show the ids
             by_type.setdefault(typ, []).append(ident)
     for typ, ids in by_type.items():
-        hl.append(f"{_HL_LANG[_HL_UNLOCK_TYPE[typ]][0]} {len(ids)} new {typ} unlock(s): " + ", ".join(ids[:4]) + more(ids, 4))
+        hl.append(f"{_HL_LANG[_HL_UNLOCK_TYPE[typ]][0]} {len(ids)} new {typ} unlock(s): " + ", ".join(ids))
 
     added = [f["path"] for f in files if f.get("status") == "added" and _IMG_EXT_RE.search(f["path"])]
     frames = [re.sub(r"^frame_", "", Path(p).stem) for p in added if "/avatar_frames/" in p]
     if frames:
-        hl.append("🖼️ New profile frame" + ("s" if len(frames) > 1 else "") + ": " + ", ".join(frames[:6]) + more(frames, 6))
+        hl.append("🖼️ New profile frame" + ("s" if len(frames) > 1 else "") + ": " + ", ".join(frames))
     decal_imgs = [p for p in added if re.search(r"/decals?/", p)]
     if decal_imgs:
         hl.append(f"🎨 {len(decal_imgs)} new decal image(s)")
@@ -2565,8 +2585,19 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
              or re.search(r"(?:^|/)tex\.vromfs\.bin_u/(?:tanks|aircrafts|helicopters|ships|boats)/([\w]+)\.png$", p_))
         if m and not m.group(1).startswith(("frame_", "cardicon_")):
             art.setdefault(m.group(1), []).append(p_)
-    for ent, ps in list(art.items())[:6]:
+    for ent, ps in art.items():
         hl.append(f"🖼️ {ph(ent)}: {len(ps)} new image file(s) (icon / tech tree / statcard art)")
+    if img_out is not None:                  # the pictures worth showing next to the highlights: "label|path"
+        shown = re.compile(r"\.(png|jpe?g|webp|gif)$", re.I)
+        for ent, ps in art.items():
+            for p_ in sorted((x for x in ps if shown.search(x)), key=lambda x: (not x.startswith("tex.vromfs"), x)):
+                img_out.append(f"{ph(ent)} · {'statcard' if p_.startswith('tex.vromfs') else 'tech tree'}|{p_}")
+        for p_ in added:
+            if shown.search(p_) and "/avatar_frames/" in p_:
+                img_out.append(f"frame {re.sub(r'^frame_', '', Path(p_).stem)}|{p_}")
+        for p_ in decal_imgs:
+            if shown.search(p_):
+                img_out.append(f"decal {Path(p_).stem}|{p_}")
     ui: dict = {}
     for f in files:
         m = re.match(r"^gui\.vromfs\.bin_u/reactivegui/(?:[\w/]+/)?(\w+)\.(?:nut|das)$", f["path"])
@@ -2574,20 +2605,21 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             ui[m.group(1)] = ui.get(m.group(1), 0) + (f.get("additions") or 0) + (f.get("deletions") or 0)
     big = {k: v for k, v in ui.items() if v >= 40}
     if sum(big.values()) >= 100:
-        hl.append("🖥️ UI scripts reworked: " + ", ".join(sorted(big, key=big.get, reverse=True)[:6])
+        hl.append("🖥️ UI scripts reworked: " + ", ".join(sorted(big, key=big.get, reverse=True))
                   + f" ({sum(big.values())} lines changed)")
     for n_ in out.get("Missions", []):
         if "join-in-progress" in n_:
-            hl.append("🗺️ Mission: " + _one_line(n_, 140))
+            hl.append("🗺️ Mission: " + _one_line(n_, 400))
     hl.extend(sound_notes(files))
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
-        hl.append("🏆 New trophy: " + ", ".join(t[:3]) + more(t, 3))
-    pre = unit_model_notes(files, new_all) + preorder_notes(lang_items)
-    if pre:                                  # unusual / new models and pre-orders go right after the new vehicles
-        k = sum(1 for l in hl if l.startswith("🆕"))
-        hl[k:k] = pre
-    return hl
+        hl.append("🏆 New trophy: " + ", ".join(t))
+    models = unit_model_notes(files, new_all)
+    top = [l for l in models if l.startswith("🚂")] + preorder_notes(lang_items)     # rare finds: very first
+    low = [l for l in models if not l.startswith("🚂")]                              # models: after new vehicles
+    k = sum(1 for l in hl if l.startswith("🆕"))
+    hl[k:k] = low
+    return top + hl
 
 
 def unlock_notes(patch: str) -> list:
@@ -2615,10 +2647,9 @@ def unlock_notes(patch: str) -> list:
             line += f" — {cond}"
         out.append(line)
     for veh, lst in skins.items():
-        out.insert(0, f"new skins for {veh}: " + "; ".join(lst[:10]) + (f" (+{len(lst) - 10})" if len(lst) > 10 else ""))
-    out = out[:20]
+        out.insert(0, f"new skins for {veh}: " + "; ".join(lst))
     for typ, ids in groups.items():
-        out.append(f"{len(ids)} new unlock(s) [{typ}]: " + ", ".join(ids[:6]) + (" …" if len(ids) > 6 else ""))
+        out.append(f"{len(ids)} new unlock(s) [{typ}]: " + ", ".join(ids))
     return out
 
 
@@ -2907,10 +2938,8 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
                 out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: {note}")
             if not mn:
                 bn = blk_notes(patch)
-                for n in bn[:6]:
+                for n in bn:
                     out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: {n}")
-                if len(bn) > 6:
-                    out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: +{len(bn) - 6} more changes")
         elif re.match(r"^regional\.vromfs\.bin_u/", path) or base == "downloadable_decals.blkx":
             for k, v in regional_notes(path, patch).items():
                 out.setdefault(k, []).extend(v)
@@ -3002,9 +3031,12 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     for f in files:
         if f["path"].endswith("char.vromfs.bin_u/config/unlocks.blkx") and f.get("patch"):
             unlock_ids.update(added_unlock_ids(f["patch"]))
-    hl = build_highlights(files, new_only, gone_only, br_rep, lang_items, unlock_ids, out)
+    hl_imgs: list = []
+    hl = build_highlights(files, new_only, gone_only, br_rep, lang_items, unlock_ids, out, hl_imgs)
     if hl:
         out = {"__highlights__": hl, **out}
+        if hl_imgs:
+            out["__images__"] = hl_imgs
     for ent in inf_ids:                     # pure add/remove attribute noise of whole infantry units
         key = "{{" + ent + "}}"
         if key in out and all(re.match(r"^(tag |added |removed )", n) for n in out[key]):
@@ -3024,7 +3056,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     for subj, notes in out.items():
         # in-game name decorations (◊ ▄ ◄ ☢ …) mark variants of the same vehicle: drop them
         clean = re.sub(r"^[^\w({\[_]+", "", sub(subj)) or sub(subj)
-        renamed.setdefault(clean, []).extend((sub_hl if subj == "__highlights__" else sub)(n) for n in notes)
+        renamed.setdefault(clean, []).extend((sub_hl if subj in ("__highlights__", "__images__") else sub)(n) for n in notes)
     out = {k: list(dict.fromkeys(v)) for k, v in renamed.items()}
     if len(code_files) <= 3:
         for base_, patch_ in code_files:
@@ -3108,7 +3140,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
         out["Hangar"] = [f"{txt} ({fns[0]}" + (f" + {len(fns) - 1} seasonal variant(s))" if len(fns) > 1 else ")")
                          for txt, fns in byn.items()]
     for label, links in img_groups.items():
-        out[label] = links[:12] + ([f"+{len(links) - 12} more"] if len(links) > 12 else [])
+        out[label] = list(links)
     for subj, notes in out.items():
         if subj.startswith("__"):
             continue
@@ -3164,7 +3196,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     return out
 
 
-def format_detail_markdown(details: dict, version_line: str | None = None) -> str:
+def format_detail_markdown(details: dict, version_line: str | None = None, full: bool = False) -> str:
     """Discord-style nested bullet list (copy/paste ready)."""
     lines = []
     if version_line:
@@ -3179,15 +3211,15 @@ def format_detail_markdown(details: dict, version_line: str | None = None) -> st
     for subj, notes in details.items():
         if subj in SPECIAL_KEYS:
             continue
-        if shown >= MAX_REPORT_SECTIONS:
+        if not full and shown >= MAX_REPORT_SECTIONS:
             rest = sum(1 for k in details if k not in SPECIAL_KEYS) - shown
             lines.append(f"- *… {rest} more sections not shown (DATAMINE_MAX_SECTIONS={MAX_REPORT_SECTIONS})*")
             break
         shown += 1
         lines.append(f"- **{subj}**:")
-        for n in notes[:DETAIL_MAX_PER_SUBJECT]:
+        for n in (notes if full else notes[:DETAIL_MAX_PER_SUBJECT]):
             lines.append(f"  - {n}")
-        if len(notes) > DETAIL_MAX_PER_SUBJECT:
+        if not full and len(notes) > DETAIL_MAX_PER_SUBJECT:
             lines.append(f"  - *+{len(notes) - DETAIL_MAX_PER_SUBJECT} more*")
     return "\n".join(lines)
 

@@ -36,8 +36,12 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Search, and every new vehicle of a major update found again.</p><ul>"
-    "<li>Search in the commit (Ctrl+F): filters all sections, highlights the hits</li>"
+    "<p>See everything: nothing is cut any more.</p><ul>"
+    "<li>Highlights list every vehicle, BR change, sound and unlock (no more &quot;+N more&quot;)</li>"
+    "<li>Images of the new vehicles, frames and decals shown in the highlights</li>"
+    "<li>Discord &quot;highlights only&quot; now attaches those images</li>"
+    "<li>Copy as Markdown and the Discord file hold the complete analysis</li>"
+    "<li>Search in the commit (Ctrl+F), every new vehicle of a major update found</li>"
     "<li>Fix: new vehicles, BR changes and events are now found in huge commits "
     "(shop, wpcost and unit texts are always read first)</li>"
     "<li>All new vehicles listed with tier and BR, infantry on its own line</li>"
@@ -65,10 +69,15 @@ GUI_IMAGE_RE = re.compile(r"\.(png|jpe?g|webp|gif|avif|svg)$", re.I)
 GUI_MAX_IMAGES = int(os.getenv("DATAMINE_GUI_MAX_IMAGES", "48"))
 
 
-def image_paths(files: list) -> list:
+def highlight_images(details: dict) -> list:
+    """[(label, path)] of the pictures that belong to the highlights (new vehicle art, frames, decals)."""
+    return [tuple(e.split("|", 1)) for e in details.get("__images__", []) if "|" in e]
+
+
+def image_paths(files: list, skip=()) -> list:
     """Added/modified image files of the commit (best-priority first, capped)."""
     out = [f["path"] for f in files
-           if f.get("status") != "removed" and GUI_IMAGE_RE.search(f["path"])]
+           if f.get("status") != "removed" and GUI_IMAGE_RE.search(f["path"]) and f["path"] not in skip]
     out.sort(key=lambda p: (0 if wt.PRIORITY_IMAGE_RE.search(p) else 1, p))
     return out[:GUI_MAX_IMAGES]
 
@@ -122,13 +131,13 @@ def analyze(sha: str, commit: dict | None = None) -> dict | None:
     found = wt.normalize_categories(wt.classify_changes(files))
     details = _quiet(wt.detail_notes, files, commit["sha"], parent_sha=parent_sha)
     version_only = bool(files) and all(f["path"] == "version" for f in files)
-    images = image_paths(files)
+    images = image_paths(files, skip={p for _, p in highlight_images(details)})
     return {
         "images": images,
         "commit": commit, "files": files, "truncated": truncated, "shop": shop,
         "found": found, "details": details, "version_line": wt.version_line_from(files),
         "version_only": version_only, "interesting": bool(found or details),
-        "markdown": wt.format_detail_markdown(details, wt.version_line_from(files)) if details else "",
+        "markdown": wt.format_detail_markdown(details, wt.version_line_from(files), full=True) if details else "",
     }
 
 
@@ -215,6 +224,7 @@ STRINGS = {
         "prefs_autostart": "Start at login (hidden)",
         "prefs_autostart_sub": "Starts in the background without opening the window",
         "bg_hint_title": "Still running in the background",
+        "g_hl_images": 'Highlight images ({n})',
         "search_tip": 'Search this commit (Ctrl+F)', "search_placeholder": 'Search sections, vehicles, values…', "search_results": '{n} match(es) in {m} section(s)', "search_none": 'No match',
         "prefs_hl_only": 'Highlights only', "prefs_hl_only_sub": 'Send only the highlights (new vehicles, BR changes, pre-orders…) as a short message; commits without highlights are not sent', "discord_no_hl": 'No highlight in this commit: nothing sent to Discord',
         "part": "Part {n}", "sections_range": "Sections {a}–{b} of {n}", "show_more": "Show {n} more",
@@ -281,6 +291,7 @@ STRINGS = {
         "prefs_autostart": "Démarrer à l'ouverture de session (masquée)",
         "prefs_autostart_sub": "Démarre en arrière-plan sans ouvrir la fenêtre",
         "bg_hint_title": "Toujours actif en arrière-plan",
+        "g_hl_images": 'Images des highlights ({n})',
         "search_tip": 'Rechercher dans ce commit (Ctrl+F)', "search_placeholder": 'Rechercher une section, un véhicule, une valeur…', "search_results": '{n} résultat(s) dans {m} section(s)', "search_none": 'Aucun résultat',
         "prefs_hl_only": 'Highlights uniquement', "prefs_hl_only_sub": "N'envoyer que les highlights (nouveaux véhicules, changements de BR, pre-orders…) en message court ; les commits sans highlight ne sont pas envoyés", "discord_no_hl": 'Aucun highlight dans ce commit : rien envoyé sur Discord',
         "part": "Partie {n}", "sections_range": "Sections {a}–{b} sur {n}", "show_more": "Afficher {n} de plus",
@@ -392,6 +403,7 @@ STRINGS = {
         "prefs_autostart": "Avvia all'accesso (nascosta)",
         "prefs_autostart_sub": "Si avvia in background senza aprire la finestra",
         "bg_hint_title": "Ancora attivo in background",
+        "g_hl_images": 'Immagini degli highlight ({n})',
         "search_tip": 'Cerca in questo commit (Ctrl+F)', "search_placeholder": 'Cerca sezioni, veicoli, valori…', "search_results": '{n} risultati in {m} sezioni', "search_none": 'Nessun risultato',
         "prefs_hl_only": 'Solo highlight', "prefs_hl_only_sub": 'Invia solo gli highlight (nuovi veicoli, modifiche ai BR, preordini…) in un messaggio breve; i commit senza highlight non vengono inviati', "discord_no_hl": 'Nessun highlight in questo commit: nulla inviato a Discord',
         "part": "Parte {n}", "sections_range": "Sezioni {a}–{b} di {n}", "show_more": "Mostra altri {n}",
@@ -503,6 +515,7 @@ STRINGS = {
         "prefs_autostart": "Iniciar al iniciar sesión (oculta)",
         "prefs_autostart_sub": "Se inicia en segundo plano sin abrir la ventana",
         "bg_hint_title": "Sigue activo en segundo plano",
+        "g_hl_images": 'Imágenes de los destacados ({n})',
         "search_tip": 'Buscar en este commit (Ctrl+F)', "search_placeholder": 'Buscar secciones, vehículos, valores…', "search_results": '{n} resultados en {m} secciones', "search_none": 'Sin resultados',
         "prefs_hl_only": 'Solo destacados', "prefs_hl_only_sub": 'Envía solo los destacados (vehículos nuevos, cambios de BR, reservas…) en un mensaje corto; los commits sin destacados no se envían', "discord_no_hl": 'Ningún destacado en este commit: nada enviado a Discord',
         "part": "Parte {n}", "sections_range": "Secciones {a}–{b} de {n}", "show_more": "Mostrar {n} más",
@@ -614,6 +627,7 @@ STRINGS = {
         "prefs_autostart": "Запускать при входе (скрыто)",
         "prefs_autostart_sub": "Запускается в фоне, окно не открывается",
         "bg_hint_title": "Работает в фоне",
+        "g_hl_images": 'Изображения главного ({n})',
         "search_tip": 'Поиск в этом коммите (Ctrl+F)', "search_placeholder": 'Искать разделы, технику, значения…', "search_results": 'Совпадений: {n}, разделов: {m}', "search_none": 'Ничего не найдено',
         "prefs_hl_only": 'Только главное', "prefs_hl_only_sub": 'Отправлять только главное (новая техника, изменения БР, предзаказы…) коротким сообщением; коммиты без главного не отправляются', "discord_no_hl": 'В этом коммите нет главного: в Discord ничего не отправлено',
         "part": "Часть {n}", "sections_range": "Разделы {a}–{b} из {n}", "show_more": "Показать ещё {n}",
@@ -725,6 +739,7 @@ STRINGS = {
         "prefs_autostart": "Beim Anmelden starten (versteckt)",
         "prefs_autostart_sub": "Startet im Hintergrund, ohne das Fenster zu öffnen",
         "bg_hint_title": "Läuft weiter im Hintergrund",
+        "g_hl_images": 'Highlight-Bilder ({n})',
         "search_tip": 'In diesem Commit suchen (Ctrl+F)', "search_placeholder": 'Abschnitte, Fahrzeuge, Werte suchen…', "search_results": '{n} Treffer in {m} Abschnitten', "search_none": 'Keine Treffer',
         "prefs_hl_only": 'Nur Highlights', "prefs_hl_only_sub": 'Nur die Highlights (neue Fahrzeuge, BR-Änderungen, Vorbestellungen…) als kurze Nachricht senden; Commits ohne Highlights werden nicht gesendet', "discord_no_hl": 'Keine Highlights in diesem Commit: nichts an Discord gesendet',
         "part": "Teil {n}", "sections_range": "Abschnitte {a}–{b} von {n}", "show_more": "{n} weitere anzeigen",
@@ -1035,6 +1050,8 @@ def section_widget(title: str, notes: list, limit: int, query: str = "") -> Gtk.
     card.append(lb)
     return card
 
+
+NOTE_FOLD = 300      # a section with more notes than this folds the rest behind one "Show N more" row (nothing is dropped)
 
 NOTIFY_MODES = ["off", "vehicles", "notable", "all"]
 _notify_mode = load_config().get("notify_mode", "notable")
@@ -1365,6 +1382,8 @@ class Window(Adw.ApplicationWindow):
             hl = self._highlights(res)
             if hl:
                 self._add_group(hl)
+            if highlight_images(res["details"]):
+                self._hl_gallery(res)
             if res["found"]:
                 g = Adw.PreferencesGroup(title=tr("g_files"))
                 for cat, entries in res["found"].items():
@@ -1374,7 +1393,7 @@ class Window(Adw.ApplicationWindow):
                 self._add_group(g)
             secs = []                         # ordinary sections, shown paginated below
             for subj, notes in sorted(res["details"].items(), key=lambda kv: {"__new__": 0, "__revert__": 1, "__br__": 2}.get(kv[0], 3)):
-                if subj == "__highlights__":
+                if subj in ("__highlights__", "__images__"):
                     continue                      # shown as the "Highlights" group at the top
                 if not subj.startswith("__"):
                     secs.append((subj, notes))
@@ -1384,13 +1403,11 @@ class Window(Adw.ApplicationWindow):
                 if subj == "__new__" and self._fill_new_vehicles(g, notes):
                     self._add_group(g)
                     continue
-                for n in notes[: wt.DETAIL_MAX_PER_SUBJECT]:
+                for n in notes:
                     r = Adw.ActionRow(title=GLib.markup_escape_text(str(n)))
                     r.set_title_lines(0)
                     r.set_selectable(True)
                     g.add(r)
-                if len(notes) > wt.DETAIL_MAX_PER_SUBJECT:
-                    g.add(Adw.ActionRow(title=tr("more", n=len(notes) - wt.DETAIL_MAX_PER_SUBJECT)))
                 self._add_group(g)
             if secs:
                 self._add_group(self._sections_group(secs))
@@ -1441,7 +1458,7 @@ class Window(Adw.ApplicationWindow):
             info.set_label((tr("search_results", n=st["notes"], m=len(st["lst"])) + (" · " + rng(i) if len(st["parts"]) > 1 else ""))
                            if q else rng(i))
             for subj, notes in st["parts"][i]:
-                body.append(section_widget(subj, notes, len(notes) if q else wt.DETAIL_MAX_PER_SUBJECT, q))
+                body.append(section_widget(subj, notes, len(notes) if q else NOTE_FOLD, q))
 
         def render(query: str = ""):
             q = query.strip()
@@ -1561,6 +1578,54 @@ class Window(Adw.ApplicationWindow):
         if row:
             self.listbox.select_row(row)
 
+    def _image_card(self, f, sha: str, caption: str = "", size=(170, 130)):
+        pic = Gtk.Picture.new_for_filename(str(f))
+        pic.set_can_shrink(True)
+        pic.set_content_fit(Gtk.ContentFit.CONTAIN)
+        pic.set_size_request(*size)
+        box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
+        box.add_css_class("card")
+        box.append(pic)
+        lbl = Gtk.Label(label=caption or f.name, ellipsize=3, max_width_chars=26, xalign=0.5)
+        lbl.add_css_class("caption")
+        lbl.set_tooltip_text(str(f.relative_to(wt.PICS_DIR / sha[:8])))
+        box.append(lbl)
+        click = Gtk.GestureClick()
+        click.connect("released", lambda *_a, ff=f: Gtk.FileLauncher.new(Gio.File.new_for_path(str(ff))).launch(self, None, None, None))
+        box.add_controller(click)
+        return box
+
+    def _hl_gallery(self, res):
+        """The pictures that go with the highlights (art of the new vehicles, frames, decals), larger."""
+        sha = res["commit"]["sha"]
+        items = highlight_images(res["details"])
+        g = Adw.PreferencesGroup(title=tr("g_hl_images", n=len(items)))
+        flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True,
+                           min_children_per_line=2, max_children_per_line=4,
+                           row_spacing=10, column_spacing=10)
+        spinner_row = Adw.ActionRow(title=tr("img_loading"))
+        g.add(spinner_row)
+        g.add(flow)
+        self._add_group(g)
+        paths = [p for _, p in items]
+
+        def work():
+            GLib.idle_add(done, fetch_images(sha, paths))
+
+        def done(files):
+            g.remove(spinner_row)
+            if self.current is not res:
+                return False
+            by_path = {str(f.relative_to(wt.PICS_DIR / sha[:8])): f for f in files}
+            for label, path in items:
+                if path in by_path:
+                    flow.append(self._image_card(by_path[path], sha, label, size=(240, 170)))
+            if not flow.get_first_child():
+                g.add(Adw.ActionRow(title=tr("img_none")))
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
+
     def _load_images(self, res):
         sha = res["commit"]["sha"]
         g = Adw.PreferencesGroup(title=tr("g_images", n=len(res["images"])))
@@ -1584,21 +1649,7 @@ class Window(Adw.ApplicationWindow):
                 g.add(Adw.ActionRow(title=tr("img_none")))
                 return False
             for f in files:
-                pic = Gtk.Picture.new_for_filename(str(f))
-                pic.set_can_shrink(True)
-                pic.set_content_fit(Gtk.ContentFit.CONTAIN)
-                pic.set_size_request(170, 130)
-                box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=4)
-                box.add_css_class("card")
-                box.append(pic)
-                lbl = Gtk.Label(label=f.name, ellipsize=3, max_width_chars=22, xalign=0.5)
-                lbl.add_css_class("caption")
-                lbl.set_tooltip_text(str(f.relative_to(wt.PICS_DIR / sha[:8])))
-                box.append(lbl)
-                click = Gtk.GestureClick()
-                click.connect("released", lambda *_a, ff=f: Gtk.FileLauncher.new(Gio.File.new_for_path(str(ff))).launch(self, None, None, None))
-                box.add_controller(click)
-                flow.append(box)
+                flow.append(self._image_card(f, sha))
             return False
 
         threading.Thread(target=work, daemon=True).start()
