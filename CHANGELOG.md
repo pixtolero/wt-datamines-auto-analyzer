@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.3.0] - 2026-12-05
+
+### Added
+- **Search** in the displayed commit (magnifier button or `Ctrl+F`): filters the highlights and every section of every part at once, shows only the matching notes (the whole section if its title matches), highlights the hits and reports how many there are. `Esc` closes the bar and clears the filter.
+
 ## [1.2.1] - 2026-12-05
 
 ### Fixed

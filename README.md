@@ -19,6 +19,7 @@ Automated **War Thunder datamine analyzer**: watches [gszabi99/War-Thunder-Datam
 - **Background watching & notifications**: close the window and the app keeps polling; a desktop notification is sent for each new commit (new vehicles only, notable commits, or every commit: your choice). Optional start at login, hidden.
 - **Discord alerts**: optionally *highlights only* (a short embed with just the notable findings); send any analysis to a webhook (button in the GUI), or automatically for new notable commits. Each commit is alerted only once, even if you use both the GUI and the command line (shared state file).
 - **Analyse any commit**: paste a SHA or a commit URL.
+- **Search** in the displayed commit (`Ctrl+F`): filters the highlights and all sections of all parts, highlighting the hits.
 - **Copy as Markdown**, **open on GitHub**, filter out commits with nothing notable.
 - **Preferences**: sync interval, your own Discord webhook, notifications, background mode, language.
 - **i18n**: English, French, German, Italian, Spanish and Russian interface. The analysis texts stay in English.

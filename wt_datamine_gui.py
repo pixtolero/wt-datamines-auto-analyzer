@@ -26,7 +26,7 @@ import wt_datamine_watch as wt  # noqa: E402
 import gi  # noqa: E402
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, Gtk  # noqa: E402
+from gi.repository import Adw, Gio, GLib, GObject, Gtk  # noqa: E402
 try:
     from wt_datamine_tray import Tray  # noqa: E402
 except Exception:                       # the tray icon is optional
@@ -36,7 +36,8 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Every new vehicle of a major update, found again.</p><ul>"
+    "<p>Search, and every new vehicle of a major update found again.</p><ul>"
+    "<li>Search in the commit (Ctrl+F): filters all sections, highlights the hits</li>"
     "<li>Fix: new vehicles, BR changes and events are now found in huge commits "
     "(shop, wpcost and unit texts are always read first)</li>"
     "<li>All new vehicles listed with tier and BR, infantry on its own line</li>"
@@ -214,6 +215,7 @@ STRINGS = {
         "prefs_autostart": "Start at login (hidden)",
         "prefs_autostart_sub": "Starts in the background without opening the window",
         "bg_hint_title": "Still running in the background",
+        "search_tip": 'Search this commit (Ctrl+F)', "search_placeholder": 'Search sections, vehicles, values…', "search_results": '{n} match(es) in {m} section(s)', "search_none": 'No match',
         "prefs_hl_only": 'Highlights only', "prefs_hl_only_sub": 'Send only the highlights (new vehicles, BR changes, pre-orders…) as a short message; commits without highlights are not sent', "discord_no_hl": 'No highlight in this commit: nothing sent to Discord',
         "part": "Part {n}", "sections_range": "Sections {a}–{b} of {n}", "show_more": "Show {n} more",
         "tray_show": "Show window", "tray_check": "Check for new commits",
@@ -279,6 +281,7 @@ STRINGS = {
         "prefs_autostart": "Démarrer à l'ouverture de session (masquée)",
         "prefs_autostart_sub": "Démarre en arrière-plan sans ouvrir la fenêtre",
         "bg_hint_title": "Toujours actif en arrière-plan",
+        "search_tip": 'Rechercher dans ce commit (Ctrl+F)', "search_placeholder": 'Rechercher une section, un véhicule, une valeur…', "search_results": '{n} résultat(s) dans {m} section(s)', "search_none": 'Aucun résultat',
         "prefs_hl_only": 'Highlights uniquement', "prefs_hl_only_sub": "N'envoyer que les highlights (nouveaux véhicules, changements de BR, pre-orders…) en message court ; les commits sans highlight ne sont pas envoyés", "discord_no_hl": 'Aucun highlight dans ce commit : rien envoyé sur Discord',
         "part": "Partie {n}", "sections_range": "Sections {a}–{b} sur {n}", "show_more": "Afficher {n} de plus",
         "tray_show": "Afficher la fenêtre", "tray_check": "Vérifier les nouveaux commits",
@@ -389,6 +392,7 @@ STRINGS = {
         "prefs_autostart": "Avvia all'accesso (nascosta)",
         "prefs_autostart_sub": "Si avvia in background senza aprire la finestra",
         "bg_hint_title": "Ancora attivo in background",
+        "search_tip": 'Cerca in questo commit (Ctrl+F)', "search_placeholder": 'Cerca sezioni, veicoli, valori…', "search_results": '{n} risultati in {m} sezioni', "search_none": 'Nessun risultato',
         "prefs_hl_only": 'Solo highlight', "prefs_hl_only_sub": 'Invia solo gli highlight (nuovi veicoli, modifiche ai BR, preordini…) in un messaggio breve; i commit senza highlight non vengono inviati', "discord_no_hl": 'Nessun highlight in questo commit: nulla inviato a Discord',
         "part": "Parte {n}", "sections_range": "Sezioni {a}–{b} di {n}", "show_more": "Mostra altri {n}",
         "tray_show": "Mostra la finestra", "tray_check": "Controlla nuovi commit",
@@ -499,6 +503,7 @@ STRINGS = {
         "prefs_autostart": "Iniciar al iniciar sesión (oculta)",
         "prefs_autostart_sub": "Se inicia en segundo plano sin abrir la ventana",
         "bg_hint_title": "Sigue activo en segundo plano",
+        "search_tip": 'Buscar en este commit (Ctrl+F)', "search_placeholder": 'Buscar secciones, vehículos, valores…', "search_results": '{n} resultados en {m} secciones', "search_none": 'Sin resultados',
         "prefs_hl_only": 'Solo destacados', "prefs_hl_only_sub": 'Envía solo los destacados (vehículos nuevos, cambios de BR, reservas…) en un mensaje corto; los commits sin destacados no se envían', "discord_no_hl": 'Ningún destacado en este commit: nada enviado a Discord',
         "part": "Parte {n}", "sections_range": "Secciones {a}–{b} de {n}", "show_more": "Mostrar {n} más",
         "tray_show": "Mostrar ventana", "tray_check": "Buscar nuevos commits",
@@ -609,6 +614,7 @@ STRINGS = {
         "prefs_autostart": "Запускать при входе (скрыто)",
         "prefs_autostart_sub": "Запускается в фоне, окно не открывается",
         "bg_hint_title": "Работает в фоне",
+        "search_tip": 'Поиск в этом коммите (Ctrl+F)', "search_placeholder": 'Искать разделы, технику, значения…', "search_results": 'Совпадений: {n}, разделов: {m}', "search_none": 'Ничего не найдено',
         "prefs_hl_only": 'Только главное', "prefs_hl_only_sub": 'Отправлять только главное (новая техника, изменения БР, предзаказы…) коротким сообщением; коммиты без главного не отправляются', "discord_no_hl": 'В этом коммите нет главного: в Discord ничего не отправлено',
         "part": "Часть {n}", "sections_range": "Разделы {a}–{b} из {n}", "show_more": "Показать ещё {n}",
         "tray_show": "Показать окно", "tray_check": "Проверить новые коммиты",
@@ -719,6 +725,7 @@ STRINGS = {
         "prefs_autostart": "Beim Anmelden starten (versteckt)",
         "prefs_autostart_sub": "Startet im Hintergrund, ohne das Fenster zu öffnen",
         "bg_hint_title": "Läuft weiter im Hintergrund",
+        "search_tip": 'In diesem Commit suchen (Ctrl+F)', "search_placeholder": 'Abschnitte, Fahrzeuge, Werte suchen…', "search_results": '{n} Treffer in {m} Abschnitten', "search_none": 'Keine Treffer',
         "prefs_hl_only": 'Nur Highlights', "prefs_hl_only_sub": 'Nur die Highlights (neue Fahrzeuge, BR-Änderungen, Vorbestellungen…) als kurze Nachricht senden; Commits ohne Highlights werden nicht gesendet', "discord_no_hl": 'Keine Highlights in diesem Commit: nichts an Discord gesendet',
         "part": "Teil {n}", "sections_range": "Abschnitte {a}–{b} von {n}", "show_more": "{n} weitere anzeigen",
         "tray_show": "Fenster anzeigen", "tray_check": "Nach neuen Commits suchen",
@@ -952,8 +959,20 @@ def note_tag(note: str):
     return "", ""
 
 
-def note_markup(note: str) -> str:
-    """Pango markup: the changed key in bold, the rest as is."""
+def hilite(text: str, query: str) -> str:
+    """Pango markup of `text` with every occurrence of `query` highlighted (case-insensitive)."""
+    esc = GLib.markup_escape_text
+    if not query:
+        return esc(text)
+    parts = re.split("(" + re.escape(query) + ")", text, flags=re.I)
+    return "".join(f'<span background="#f6d32d" foreground="#241f31">{esc(x)}</span>' if i % 2 else esc(x)
+                   for i, x in enumerate(parts))
+
+
+def note_markup(note: str, query: str = "") -> str:
+    """Pango markup: the changed key in bold, the rest as is (or the search hits highlighted)."""
+    if query:
+        return hilite(note, query)
     esc = GLib.markup_escape_text
     m = re.match(r"^(added|removed)\s+([^:(]+?)((?::|\s\().*)?$", note)
     if m:
@@ -964,7 +983,7 @@ def note_markup(note: str) -> str:
     return esc(note)
 
 
-def note_row(note: str) -> Gtk.ListBoxRow:
+def note_row(note: str, query: str = "") -> Gtk.ListBoxRow:
     box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
     box.add_css_class("note-row")
     sign, css = note_tag(note)
@@ -976,12 +995,12 @@ def note_row(note: str) -> Gtk.ListBoxRow:
         tag.add_css_class("dim-label")
     box.append(tag)
     lbl = Gtk.Label(xalign=0, hexpand=True, wrap=True, wrap_mode=2, selectable=True)
-    lbl.set_markup(note_markup(note))
+    lbl.set_markup(note_markup(note, query))
     box.append(lbl)
     return Gtk.ListBoxRow(child=box, activatable=False, selectable=False)
 
 
-def section_widget(title: str, notes: list, limit: int) -> Gtk.Widget:
+def section_widget(title: str, notes: list, limit: int, query: str = "") -> Gtk.Widget:
     """One analysis section: coloured category chip + bold title, then its notes in a boxed list.
     Notes beyond `limit` are folded behind a 'show N more' row (nothing is dropped)."""
     card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
@@ -992,14 +1011,15 @@ def section_widget(title: str, notes: list, limit: int) -> Gtk.Widget:
     chip.add_css_class("kchip")
     chip.add_css_class(css)
     head.append(chip)
-    t = Gtk.Label(label=title.strip(), xalign=0, hexpand=True, wrap=True, wrap_mode=2, selectable=True)
+    t = Gtk.Label(xalign=0, hexpand=True, wrap=True, wrap_mode=2, selectable=True)
+    t.set_markup(hilite(title.strip(), query))
     t.add_css_class("sec-title")
     head.append(t)
     card.append(head)
     lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
     lb.add_css_class("boxed-list")
     for n in notes[:limit]:
-        lb.append(note_row(str(n)))
+        lb.append(note_row(str(n), query))
     rest = notes[limit:]
     if rest:
         more = Adw.ActionRow(title=tr("show_more", n=len(rest)), activatable=True)
@@ -1009,7 +1029,7 @@ def section_widget(title: str, notes: list, limit: int) -> Gtk.Widget:
         def expand(_row):
             lb.remove(more)
             for n in rest:
-                lb.append(note_row(str(n)))
+                lb.append(note_row(str(n), query))
         more.connect("activated", expand)
         lb.append(more)
     card.append(lb)
@@ -1209,7 +1229,22 @@ class Window(Adw.ApplicationWindow):
         self.content_header.pack_end(self.discord_btn)
         self.content_header.pack_end(self.copy_btn)
         self.content_header.pack_end(self.open_btn)
+        self._query = ""
+        self.search_btn = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text=tr("search_tip"))
+        self.content_header.pack_start(self.search_btn)
         view.add_top_bar(self.content_header)
+        self.search_entry = Gtk.SearchEntry(placeholder_text=tr("search_placeholder"), hexpand=True)
+        self.searchbar = Gtk.SearchBar()
+        self.searchbar.set_child(self.search_entry)
+        self.searchbar.connect_entry(self.search_entry)
+        self.search_btn.bind_property("active", self.searchbar, "search-mode-enabled",
+                                      GObject.BindingFlags.BIDIRECTIONAL | GObject.BindingFlags.SYNC_CREATE)
+        self.search_entry.connect("search-changed", self._on_search_changed)
+        self.searchbar.connect("notify::search-mode-enabled", self._on_search_mode)
+        view.add_top_bar(self.searchbar)
+        act = Gio.SimpleAction.new("search", None)
+        act.connect("activate", lambda *_: self._focus_search())
+        self.add_action(act)
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.empty = Adw.StatusPage(icon_name="folder-saved-search-symbolic", title=tr("empty_title"),
@@ -1317,6 +1352,7 @@ class Window(Adw.ApplicationWindow):
 
     def _render(self, res: dict):
         self.current = res
+        self._hl_cards, self._sections_render = [], None
         for g in list(getattr(self, "_groups", [])):
             self.page.remove(g)
         self._groups = []
@@ -1358,6 +1394,7 @@ class Window(Adw.ApplicationWindow):
                 self._add_group(g)
             if secs:
                 self._add_group(self._sections_group(secs))
+            self._apply_search()                     # a filter typed earlier still applies
             if not res["found"] and not res["details"]:
                 g = Adw.PreferencesGroup()
                 g.add(Adw.ActionRow(title=tr("nothing_title"),
@@ -1376,48 +1413,101 @@ class Window(Adw.ApplicationWindow):
 
     def _sections_group(self, secs: list):
         """All the sections of a commit, PART_SIZE at a time: Part 1, Part 2, … (built on demand, so a
-        2000-section update stays fast and nothing is cut)."""
+        2000-section update stays fast and nothing is cut). `render(query)` filters them (search)."""
         outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
-        parts = [secs[i:i + self.PART_SIZE] for i in range(0, len(secs), self.PART_SIZE)]
-        info = Gtk.Label(xalign=0)
+        pager_box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL)
+        info = Gtk.Label(xalign=0, wrap=True)
         info.add_css_class("dim-label")
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        for w in (pager_box, info, body):
+            outer.append(w)
+        st = {"parts": [], "lst": secs, "q": "", "notes": 0}
+        size = self.PART_SIZE
 
-        def show(i):
-            child = body.get_first_child()
+        def clear(box):
+            child = box.get_first_child()
             while child:
                 nxt = child.get_next_sibling()
-                body.remove(child)
+                box.remove(child)
                 child = nxt
-            first = i * self.PART_SIZE
-            info.set_label(tr("sections_range", a=first + 1, b=first + len(parts[i]), n=len(secs)))
-            for subj, notes in parts[i]:
-                body.append(section_widget(subj, notes, wt.DETAIL_MAX_PER_SUBJECT))
 
-        if len(parts) > 1:
-            flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, row_spacing=6,
-                               column_spacing=6, min_children_per_line=2, max_children_per_line=12)
-            flow.add_css_class("pager")
-            lead = None
-            for i in range(len(parts)):
-                b = Gtk.ToggleButton(label=tr("part", n=i + 1))
-                if lead is None:
-                    lead = b
-                else:
-                    b.set_group(lead)
-                b.set_tooltip_text(tr("sections_range", a=i * self.PART_SIZE + 1,
-                                      b=i * self.PART_SIZE + len(parts[i]), n=len(secs)))
-                b.connect("toggled", lambda btn, idx=i: btn.get_active() and show(idx))
-                flow.append(b)
-            lead.set_active(True)                    # also renders part 1
-            outer.append(flow)
-        outer.append(info)
-        outer.append(body)
-        if len(parts) == 1:
-            show(0)
+        def rng(i):
+            first = i * size
+            return tr("sections_range", a=first + 1, b=first + len(st["parts"][i]), n=len(st["lst"]))
+
+        def show(i):
+            clear(body)
+            q = st["q"]
+            info.set_label((tr("search_results", n=st["notes"], m=len(st["lst"])) + (" · " + rng(i) if len(st["parts"]) > 1 else ""))
+                           if q else rng(i))
+            for subj, notes in st["parts"][i]:
+                body.append(section_widget(subj, notes, len(notes) if q else wt.DETAIL_MAX_PER_SUBJECT, q))
+
+        def render(query: str = ""):
+            q = query.strip()
+            lst, hits = secs, 0
+            if q:
+                fq, lst = q.casefold(), []
+                for subj, notes in secs:
+                    if fq in subj.casefold():
+                        lst.append((subj, notes))
+                        hits += len(notes)
+                    else:
+                        m = [x for x in notes if fq in str(x).casefold()]
+                        if m:
+                            lst.append((subj, m))
+                            hits += len(m)
+            st.update(q=q, lst=lst, notes=hits, parts=[lst[i:i + size] for i in range(0, len(lst), size)])
+            clear(pager_box)
+            clear(body)
+            if not lst:
+                info.set_label(tr("search_none") if q else "")
+                return
+            if len(st["parts"]) > 1:
+                flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, row_spacing=6,
+                                   column_spacing=6, min_children_per_line=2, max_children_per_line=12)
+                flow.add_css_class("pager")
+                lead = None
+                for i in range(len(st["parts"])):
+                    btn = Gtk.ToggleButton(label=tr("part", n=i + 1))
+                    if lead is None:
+                        lead = btn
+                    else:
+                        btn.set_group(lead)
+                    btn.set_tooltip_text(rng(i))
+                    btn.connect("toggled", lambda b_, idx=i: b_.get_active() and show(idx))
+                    flow.append(btn)
+                pager_box.append(flow)
+                lead.set_active(True)                # also renders part 1
+            else:
+                show(0)
+
+        self._sections_render = render
+        render("")
         g = Adw.PreferencesGroup()
         g.add(outer)
         return g
+
+    # ---- search in the displayed commit ---------------------------------------------------------
+    def _focus_search(self):
+        self.search_btn.set_active(True)
+        self.search_entry.grab_focus()
+
+    def _on_search_changed(self, entry):
+        self._query = entry.get_text()
+        self._apply_search()
+
+    def _on_search_mode(self, bar, _param):
+        if not bar.get_search_mode():
+            self.search_entry.set_text("")           # closing the bar clears the filter
+
+    def _apply_search(self):
+        q = getattr(self, "_query", "").strip()
+        for line, card in getattr(self, "_hl_cards", []):
+            card.set_visible(not q or q.casefold() in line.casefold())
+        render = getattr(self, "_sections_render", None)
+        if render:
+            render(q)
 
     def _highlights(self, res):
         d = res["details"]
@@ -1425,7 +1515,9 @@ class Window(Adw.ApplicationWindow):
             g = Adw.PreferencesGroup(title=tr("g_highlights"))
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             for line in d["__highlights__"]:
-                box.append(hl_card(line))
+                card = hl_card(line)
+                self._hl_cards.append((line, card))
+                box.append(card)
             g.add(box)
             return g
         rows = []
@@ -1855,6 +1947,7 @@ class App(Adw.Application):
             act.connect("activate", cb)
             self.add_action(act)
         self.set_accels_for_action("app.quit", ["<Control>q"])
+        self.set_accels_for_action("win.search", ["<Control>f"])
         self._start_tray()
         show = Gio.SimpleAction.new("show-commit", GLib.VariantType.new("s"))
         show.connect("activate", lambda _a, p: self._on_show_commit(p.get_string()))

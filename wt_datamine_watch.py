@@ -78,7 +78,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.2.1"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.3.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
