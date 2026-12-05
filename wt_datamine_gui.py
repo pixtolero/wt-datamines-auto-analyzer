@@ -36,13 +36,12 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Highlights, pre-orders, sounds and a system-tray icon.</p><ul>"
-    "<li>Highlights block at the top of each analysis: vehicles, BR changes, events, cosmetics</li>"
-    "<li>Pre-order packs detected and shown first</li>"
-    "<li>New sounds and sound_studio.blkx changes</li>"
-    "<li>System-tray icon with a right-click menu</li>"
-    "<li>Highlights shown as cards with bullet lists</li>"
-    "<li>Notifications work even when the app is not installed</li>"
+    "<p>Every section of a big commit, in colour.</p><ul>"
+    "<li>New vehicle models and unusual chassis (aerowagons…) in the highlights</li>"
+    "<li>Nothing is cut any more: sections are shown in Part 1, Part 2… tabs</li>"
+    "<li>Colour-coded categories and +/−/≠ tags on every change</li>"
+    "<li>Long sections fold behind a &quot;Show N more&quot; row</li>"
+    "<li>Discord: option to send only the highlights</li>"
     "</ul>")
 APP_URL = "https://github.com/pixtolero/wt-datamines-auto-analyzer"
 START_HIDDEN = False          # set by --background: start without showing the window
@@ -213,6 +212,8 @@ STRINGS = {
         "prefs_autostart": "Start at login (hidden)",
         "prefs_autostart_sub": "Starts in the background without opening the window",
         "bg_hint_title": "Still running in the background",
+        "prefs_hl_only": 'Highlights only', "prefs_hl_only_sub": 'Send only the highlights (new vehicles, BR changes, pre-orders…) as a short message; commits without highlights are not sent', "discord_no_hl": 'No highlight in this commit: nothing sent to Discord',
+        "part": "Part {n}", "sections_range": "Sections {a}–{b} of {n}", "show_more": "Show {n} more",
         "tray_show": "Show window", "tray_check": "Check for new commits",
         "bg_hint_body": "New commits will still trigger notifications. Open the app menu and choose Quit to exit completely.",
         "about_thanks": "Data & thanks",
@@ -276,6 +277,8 @@ STRINGS = {
         "prefs_autostart": "Démarrer à l'ouverture de session (masquée)",
         "prefs_autostart_sub": "Démarre en arrière-plan sans ouvrir la fenêtre",
         "bg_hint_title": "Toujours actif en arrière-plan",
+        "prefs_hl_only": 'Highlights uniquement', "prefs_hl_only_sub": "N'envoyer que les highlights (nouveaux véhicules, changements de BR, pre-orders…) en message court ; les commits sans highlight ne sont pas envoyés", "discord_no_hl": 'Aucun highlight dans ce commit : rien envoyé sur Discord',
+        "part": "Partie {n}", "sections_range": "Sections {a}–{b} sur {n}", "show_more": "Afficher {n} de plus",
         "tray_show": "Afficher la fenêtre", "tray_check": "Vérifier les nouveaux commits",
         "bg_hint_body": "Les nouveaux commits déclencheront toujours une notification. Menu de l'app → Quitter pour fermer complètement.",
         "about_thanks": "Données & remerciements",
@@ -384,6 +387,8 @@ STRINGS = {
         "prefs_autostart": "Avvia all'accesso (nascosta)",
         "prefs_autostart_sub": "Si avvia in background senza aprire la finestra",
         "bg_hint_title": "Ancora attivo in background",
+        "prefs_hl_only": 'Solo highlight', "prefs_hl_only_sub": 'Invia solo gli highlight (nuovi veicoli, modifiche ai BR, preordini…) in un messaggio breve; i commit senza highlight non vengono inviati', "discord_no_hl": 'Nessun highlight in questo commit: nulla inviato a Discord',
+        "part": "Parte {n}", "sections_range": "Sezioni {a}–{b} di {n}", "show_more": "Mostra altri {n}",
         "tray_show": "Mostra la finestra", "tray_check": "Controlla nuovi commit",
         "bg_hint_body": "I nuovi commit invieranno comunque notifiche. Menu dell'app → Esci per chiudere del tutto.",
         "about_thanks": "Dati e ringraziamenti",
@@ -492,6 +497,8 @@ STRINGS = {
         "prefs_autostart": "Iniciar al iniciar sesión (oculta)",
         "prefs_autostart_sub": "Se inicia en segundo plano sin abrir la ventana",
         "bg_hint_title": "Sigue activo en segundo plano",
+        "prefs_hl_only": 'Solo destacados', "prefs_hl_only_sub": 'Envía solo los destacados (vehículos nuevos, cambios de BR, reservas…) en un mensaje corto; los commits sin destacados no se envían', "discord_no_hl": 'Ningún destacado en este commit: nada enviado a Discord',
+        "part": "Parte {n}", "sections_range": "Secciones {a}–{b} de {n}", "show_more": "Mostrar {n} más",
         "tray_show": "Mostrar ventana", "tray_check": "Buscar nuevos commits",
         "bg_hint_body": "Los commits nuevos seguirán enviando notificaciones. Menú de la app → Salir para cerrar del todo.",
         "about_thanks": "Datos y agradecimientos",
@@ -600,6 +607,8 @@ STRINGS = {
         "prefs_autostart": "Запускать при входе (скрыто)",
         "prefs_autostart_sub": "Запускается в фоне, окно не открывается",
         "bg_hint_title": "Работает в фоне",
+        "prefs_hl_only": 'Только главное', "prefs_hl_only_sub": 'Отправлять только главное (новая техника, изменения БР, предзаказы…) коротким сообщением; коммиты без главного не отправляются', "discord_no_hl": 'В этом коммите нет главного: в Discord ничего не отправлено',
+        "part": "Часть {n}", "sections_range": "Разделы {a}–{b} из {n}", "show_more": "Показать ещё {n}",
         "tray_show": "Показать окно", "tray_check": "Проверить новые коммиты",
         "bg_hint_body": "Уведомления о новых коммитах продолжат приходить. Чтобы выйти полностью, выберите в меню «Выйти».",
         "about_thanks": "Данные и благодарности",
@@ -708,6 +717,8 @@ STRINGS = {
         "prefs_autostart": "Beim Anmelden starten (versteckt)",
         "prefs_autostart_sub": "Startet im Hintergrund, ohne das Fenster zu öffnen",
         "bg_hint_title": "Läuft weiter im Hintergrund",
+        "prefs_hl_only": 'Nur Highlights', "prefs_hl_only_sub": 'Nur die Highlights (neue Fahrzeuge, BR-Änderungen, Vorbestellungen…) als kurze Nachricht senden; Commits ohne Highlights werden nicht gesendet', "discord_no_hl": 'Keine Highlights in diesem Commit: nichts an Discord gesendet',
+        "part": "Teil {n}", "sections_range": "Abschnitte {a}–{b} von {n}", "show_more": "{n} weitere anzeigen",
         "tray_show": "Fenster anzeigen", "tray_check": "Nach neuen Commits suchen",
         "bg_hint_body": "Neue Commits lösen weiterhin Benachrichtigungen aus. Zum vollständigen Beenden im Menü „Beenden“ wählen.",
         "about_thanks": "Daten & Dank",
@@ -766,6 +777,8 @@ def set_autostart(on: bool) -> bool:
 
 
 _cfg0 = load_config()
+if _cfg0.get("discord_highlights_only") is True:
+    wt.DISCORD_HIGHLIGHTS_ONLY = True
 if isinstance(_cfg0.get("discord_webhook"), str) and WEBHOOK_RE.match(_cfg0["discord_webhook"].strip()):
     wt.DISCORD_WEBHOOK_URL = _cfg0["discord_webhook"].strip()
 if isinstance(_cfg0.get("poll_interval"), int) and 60 <= _cfg0["poll_interval"] <= 86400:
@@ -796,6 +809,25 @@ CSS = b"""
 .hl-pre { border-left: 4px solid @yellow_4; background: alpha(@yellow_4, 0.16); }
 .hl-snd { border-left: 4px solid @orange_3; }
 .hl-misc { border-left: 4px solid alpha(@window_fg_color, 0.35); }
+.sec-card { padding: 4px 0 10px 0; }
+.sec-title { font-size: 1.15em; font-weight: 700; }
+.kchip { font-size: 0.75em; font-weight: 800; padding: 2px 10px; border-radius: 999px; }
+.k-param { background: alpha(@blue_3, 0.28); color: @blue_2; }
+.k-weapon { background: alpha(@orange_3, 0.28); color: @orange_2; }
+.k-mission { background: alpha(@brown_3, 0.30); color: @brown_1; }
+.k-text { background: alpha(@purple_3, 0.28); color: @purple_2; }
+.k-event { background: alpha(@yellow_4, 0.30); color: @yellow_5; }
+.k-art { background: alpha(@red_3, 0.25); color: @red_2; }
+.k-code { background: alpha(@window_fg_color, 0.12); color: alpha(@window_fg_color, 0.8); }
+.k-inf { background: alpha(@brown_2, 0.28); color: @brown_1; }
+.k-shop { background: alpha(@yellow_5, 0.28); color: @yellow_5; }
+.k-veh { background: alpha(@green_4, 0.28); color: @green_5; }
+.ntag { font-family: monospace; font-weight: 800; min-width: 1.2em; padding: 0 6px; border-radius: 6px; }
+.ntag-add { background: alpha(@success_color, 0.22); color: @success_color; }
+.ntag-del { background: alpha(@error_color, 0.22); color: @error_color; }
+.ntag-chg { background: alpha(@warning_color, 0.22); color: @warning_color; }
+.note-row { padding: 6px 12px; }
+.pager button { min-width: 72px; }
 .sha { font-family: monospace; }
 """
 
@@ -815,7 +847,7 @@ def parse_new_vehicles(lines: list) -> list:
 
 
 HL_CLASSES = (("🆕", "hl-new"), ("📈", "hl-br"), ("🎉", "hl-event"), ("🎨", "hl-art"), ("🏷", "hl-art"),
-              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"))
+              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"), ("🚂", "hl-new"), ("🧩", "hl-new"))
 
 
 def hl_class(line: str) -> str:
@@ -831,7 +863,7 @@ def hl_summary(details: dict) -> str:
     new = sum(1 for l in lines if l.startswith("🆕"))
     br = sum(1 for l in lines if l.startswith("📈"))
     pre = sum(1 for l in lines if l.startswith("🛒") and "PRE-ORDER" in l)
-    other = sum(1 for l in lines if l.startswith(("🎉", "🎨", "🏷", "🏅", "🎁", "🏆", "🔊")))
+    other = sum(1 for l in lines if l.startswith(("🎉", "🎨", "🏷", "🏅", "🎁", "🏆", "🔊", "🚂", "🧩")))
     return " ".join(x for x in (f"🆕{new}" if new else "", f"📈{br}" if br else "", f"🛒{pre}" if pre else "", f"★{other}" if other else "") if x)
 
 
@@ -879,6 +911,106 @@ def hl_card(line: str) -> Gtk.Widget:
             lbl.add_css_class("hl-item")
             lst.append(lbl)
         card.append(lst)
+    return card
+
+
+SECTION_KINDS = (                       # (title test, chip label, css class)
+    (lambda t: t.startswith("Game parameters"), "PARAMS", "k-param"),
+    (lambda t: t.startswith(("Weapon", "Weapons")), "WEAPON", "k-weapon"),
+    (lambda t: t.startswith("Mission"), "MISSION", "k-mission"),
+    (lambda t: t.startswith(("Localization", "new ")) or " text" in t[:40], "TEXTS", "k-text"),
+    (lambda t: t.startswith(("Promo", "Event", "Events")), "EVENT", "k-event"),
+    (lambda t: t.startswith(("New decals", "Decals", "Cosmetics", "Skins", "New skins")), "COSMETIC", "k-art"),
+    (lambda t: t.startswith(("Game code", "UI")), "CODE", "k-code"),
+    (lambda t: t.startswith("Infantry"), "INFANTRY", "k-inf"),
+    (lambda t: t.startswith(("Shop", "Marketplace")), "SHOP", "k-shop"),
+)
+
+
+def section_kind(title: str):
+    t = title.strip()
+    for test, label, css in SECTION_KINDS:
+        if test(t):
+            return label, css
+    return "VEHICLE", "k-veh"
+
+
+_NOTE_ADD = re.compile(r"^(added|new)\b", re.I)
+_NOTE_DEL = re.compile(r"^(removed|deleted)\b", re.I)
+
+
+def note_tag(note: str):
+    """('+' | '−' | '≠' | '', css) for the coloured tag at the start of a note."""
+    if _NOTE_ADD.match(note):
+        return "+", "ntag-add"
+    if _NOTE_DEL.match(note):
+        return "−", "ntag-del"
+    if " → " in note:
+        return "≠", "ntag-chg"
+    return "", ""
+
+
+def note_markup(note: str) -> str:
+    """Pango markup: the changed key in bold, the rest as is."""
+    esc = GLib.markup_escape_text
+    m = re.match(r"^(added|removed)\s+([^:(]+?)((?::|\s\().*)?$", note)
+    if m:
+        return f"{esc(m.group(1))} <b>{esc(m.group(2))}</b>{esc(m.group(3) or '')}"
+    m = re.match(r"^([^:→]{1,60}): (.+ → .+)$", note)
+    if m:
+        return f"<b>{esc(m.group(1))}</b>: {esc(m.group(2))}"
+    return esc(note)
+
+
+def note_row(note: str) -> Gtk.ListBoxRow:
+    box = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    box.add_css_class("note-row")
+    sign, css = note_tag(note)
+    tag = Gtk.Label(label=sign or "·", valign=Gtk.Align.START, xalign=0.5)
+    tag.add_css_class("ntag")
+    if css:
+        tag.add_css_class(css)
+    else:
+        tag.add_css_class("dim-label")
+    box.append(tag)
+    lbl = Gtk.Label(xalign=0, hexpand=True, wrap=True, wrap_mode=2, selectable=True)
+    lbl.set_markup(note_markup(note))
+    box.append(lbl)
+    return Gtk.ListBoxRow(child=box, activatable=False, selectable=False)
+
+
+def section_widget(title: str, notes: list, limit: int) -> Gtk.Widget:
+    """One analysis section: coloured category chip + bold title, then its notes in a boxed list.
+    Notes beyond `limit` are folded behind a 'show N more' row (nothing is dropped)."""
+    card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
+    card.add_css_class("sec-card")
+    head = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=10)
+    label, css = section_kind(title)
+    chip = Gtk.Label(label=label, valign=Gtk.Align.CENTER)
+    chip.add_css_class("kchip")
+    chip.add_css_class(css)
+    head.append(chip)
+    t = Gtk.Label(label=title.strip(), xalign=0, hexpand=True, wrap=True, wrap_mode=2, selectable=True)
+    t.add_css_class("sec-title")
+    head.append(t)
+    card.append(head)
+    lb = Gtk.ListBox(selection_mode=Gtk.SelectionMode.NONE)
+    lb.add_css_class("boxed-list")
+    for n in notes[:limit]:
+        lb.append(note_row(str(n)))
+    rest = notes[limit:]
+    if rest:
+        more = Adw.ActionRow(title=tr("show_more", n=len(rest)), activatable=True)
+        more.add_css_class("dim-label")
+        more.add_prefix(Gtk.Image.new_from_icon_name("view-more-symbolic"))
+
+        def expand(_row):
+            lb.remove(more)
+            for n in rest:
+                lb.append(note_row(str(n)))
+        more.connect("activated", expand)
+        lb.append(more)
+    card.append(lb)
     return card
 
 
@@ -1202,31 +1334,28 @@ class Window(Adw.ApplicationWindow):
                     r.set_title_lines(1)
                     g.add(r)
                 self._add_group(g)
-            shown_sections = 0
+            secs = []                         # ordinary sections, shown paginated below
             for subj, notes in sorted(res["details"].items(), key=lambda kv: {"__new__": 0, "__revert__": 1, "__br__": 2}.get(kv[0], 3)):
                 if subj == "__highlights__":
                     continue                      # shown as the "Highlights" group at the top
-                if not subj.startswith("__") and shown_sections >= wt.MAX_REPORT_SECTIONS:
-                    g = Adw.PreferencesGroup()
-                    g.add(Adw.ActionRow(title=tr("more_sections", n=len(res["details"]) - shown_sections)))
-                    self._add_group(g)
-                    break
                 if not subj.startswith("__"):
-                    shown_sections += 1
+                    secs.append((subj, notes))
+                    continue
                 title = {"__new__": tr("g_new"), "__br__": tr("g_br"), "__revert__": tr("g_revert")}.get(subj, subj)
                 g = Adw.PreferencesGroup(title=GLib.markup_escape_text(title))
                 if subj == "__new__" and self._fill_new_vehicles(g, notes):
                     self._add_group(g)
                     continue
-                shown = notes[: wt.DETAIL_MAX_PER_SUBJECT]
-                for n in shown:
+                for n in notes[: wt.DETAIL_MAX_PER_SUBJECT]:
                     r = Adw.ActionRow(title=GLib.markup_escape_text(str(n)))
                     r.set_title_lines(0)
                     r.set_selectable(True)
                     g.add(r)
-                if len(notes) > len(shown):
-                    g.add(Adw.ActionRow(title=tr("more", n=len(notes) - len(shown))))
+                if len(notes) > wt.DETAIL_MAX_PER_SUBJECT:
+                    g.add(Adw.ActionRow(title=tr("more", n=len(notes) - wt.DETAIL_MAX_PER_SUBJECT)))
                 self._add_group(g)
+            if secs:
+                self._add_group(self._sections_group(secs))
             if not res["found"] and not res["details"]:
                 g = Adw.PreferencesGroup()
                 g.add(Adw.ActionRow(title=tr("nothing_title"),
@@ -1240,6 +1369,53 @@ class Window(Adw.ApplicationWindow):
         self.copy_btn.set_sensitive(bool(res["markdown"]))
         self.open_btn.set_sensitive(bool(res["commit"].get("url")))
         self.stack.set_visible_child_name("detail")
+
+    PART_SIZE = 40                                   # sections per "Part n" tab
+
+    def _sections_group(self, secs: list):
+        """All the sections of a commit, PART_SIZE at a time: Part 1, Part 2, … (built on demand, so a
+        2000-section update stays fast and nothing is cut)."""
+        outer = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        body = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=14)
+        parts = [secs[i:i + self.PART_SIZE] for i in range(0, len(secs), self.PART_SIZE)]
+        info = Gtk.Label(xalign=0)
+        info.add_css_class("dim-label")
+
+        def show(i):
+            child = body.get_first_child()
+            while child:
+                nxt = child.get_next_sibling()
+                body.remove(child)
+                child = nxt
+            first = i * self.PART_SIZE
+            info.set_label(tr("sections_range", a=first + 1, b=first + len(parts[i]), n=len(secs)))
+            for subj, notes in parts[i]:
+                body.append(section_widget(subj, notes, wt.DETAIL_MAX_PER_SUBJECT))
+
+        if len(parts) > 1:
+            flow = Gtk.FlowBox(selection_mode=Gtk.SelectionMode.NONE, homogeneous=True, row_spacing=6,
+                               column_spacing=6, min_children_per_line=2, max_children_per_line=12)
+            flow.add_css_class("pager")
+            lead = None
+            for i in range(len(parts)):
+                b = Gtk.ToggleButton(label=tr("part", n=i + 1))
+                if lead is None:
+                    lead = b
+                else:
+                    b.set_group(lead)
+                b.set_tooltip_text(tr("sections_range", a=i * self.PART_SIZE + 1,
+                                      b=i * self.PART_SIZE + len(parts[i]), n=len(secs)))
+                b.connect("toggled", lambda btn, idx=i: btn.get_active() and show(idx))
+                flow.append(b)
+            lead.set_active(True)                    # also renders part 1
+            outer.append(flow)
+        outer.append(info)
+        outer.append(body)
+        if len(parts) == 1:
+            show(0)
+        g = Adw.PreferencesGroup()
+        g.add(outer)
+        return g
 
     def _highlights(self, res):
         d = res["details"]
@@ -1350,6 +1526,9 @@ class Window(Adw.ApplicationWindow):
     def _on_discord(self, *_):
         res = self.current
         if not res:
+            return
+        if wt.DISCORD_HIGHLIGHTS_ONLY and not res["details"].get("__highlights__"):
+            self._toast(tr("discord_no_hl"))          # highlights-only mode: nothing to send
             return
         self.discord_btn.set_sensitive(False)
         def work():
@@ -1480,7 +1659,7 @@ class Window(Adw.ApplicationWindow):
         hl = res["details"].get("__highlights__")
         if hl:
             body = "\n".join(hl[:3])
-            high = any(l.startswith(("🆕", "📈", "🎉", "🛒")) for l in hl)
+            high = any(l.startswith(("🆕", "📈", "🎉", "🛒", "🚂")) for l in hl)
         elif veh:
             body = tr("hl_new", n=len(veh), names=", ".join(v[0] for v in veh[:5]))
             high = True
@@ -1548,6 +1727,10 @@ class Window(Adw.ApplicationWindow):
         self._hook_row.connect("apply", self._on_webhook_apply)
         self._hook_row.connect("changed", lambda r: r.remove_css_class("error"))
         hook.add(self._hook_row)
+        self._hl_only_row = Adw.SwitchRow(title=tr("prefs_hl_only"), subtitle=tr("prefs_hl_only_sub"),
+                                          active=wt.DISCORD_HIGHLIGHTS_ONLY)
+        self._hl_only_row.connect("notify::active", self._on_hl_only_toggled)
+        hook.add(self._hl_only_row)
         self._hook_status = Gtk.Label(css_classes=["dim-label"], xalign=0, margin_top=6)
         self._set_hook_status()
         hook.add(self._hook_status)
@@ -1582,6 +1765,12 @@ class Window(Adw.ApplicationWindow):
         save_config(cfg)
         self._arm_timer()
         self._toast(tr("interval_saved", n=minutes))
+
+    def _on_hl_only_toggled(self, row, _):
+        wt.DISCORD_HIGHLIGHTS_ONLY = row.get_active()
+        cfg = load_config()
+        cfg["discord_highlights_only"] = wt.DISCORD_HIGHLIGHTS_ONLY
+        save_config(cfg)
 
     def _on_webhook_apply(self, row):
         url = row.get_text().strip()

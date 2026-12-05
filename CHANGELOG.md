@@ -2,6 +2,18 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.2.0] - 2026-12-05
+
+### Added
+- **New vehicle models in the highlights**: vehicle model files added to the datamine are listed even when the shop does not mention them yet (🧩), unusual chassis such as aerowagons like the NKL-26 get their own line (🚂), and AI / scenery models (coastal missiles, trains) are summarised on one line (🛰️).
+- **Parts**: a big commit is no longer cut at 300 sections. The GUI shows every section, 40 at a time, in *Part 1*, *Part 2*, … tabs built on demand.
+
+- **Discord: highlights only** option (Preferences, or `DATAMINE_DISCORD_HIGHLIGHTS_ONLY=1`): a short embed with one field per highlight; commits without highlights are not sent.
+
+### Changed
+- Sections are colour-coded in the GUI: a category chip (params, weapon, mission, texts, event, cosmetic, code, vehicle…), a bigger bold title, and a + / − / ≠ tag on every note with the changed key in bold.
+- Notes past the per-section limit are folded behind a *Show N more* row instead of being dropped.
+
 ## [1.1.0] - 2026-12-04
 
 ### Added

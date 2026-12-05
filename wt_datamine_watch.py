@@ -78,7 +78,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.1.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.2.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -111,6 +111,8 @@ load_env_file()
 
 # Webhook from environment / .env only — never hardcode it here (public repo!).
 DISCORD_WEBHOOK_URL = os.getenv("DATAMINE_DISCORD_WEBHOOK_URL", "")
+# Send only the "Highlights" (compact embed, no file lists / images / full analysis) to the webhook.
+DISCORD_HIGHLIGHTS_ONLY = os.getenv("DATAMINE_DISCORD_HIGHLIGHTS_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
 STATE_FILE = Path(os.getenv("DATAMINE_STATE_FILE", Path.home() / ".cache" / "wt_datamine_last_sha.json"))
 POLL_INTERVAL = int(os.getenv("DATAMINE_POLL_INTERVAL", "900"))  # 15 min in --loop mode
@@ -703,10 +705,49 @@ def fit_embed(embed: dict, note_full: bool = False) -> None:
                                 + "full analysis in the attached analysis_*.md file"})
 
 
+def split_highlight(line: str):
+    """"🆕 Name (country): tier 5, BR 9.0 — note" -> ("🆕", "Name (country)", ["tier 5", "BR 9.0", "note"])."""
+    icon, _, rest = line.partition(" ")
+    if not rest:
+        return "•", line, []
+    extra = ""
+    if " — " in rest:
+        rest, extra = rest.split(" — ", 1)
+    head, sep, tail = rest.partition(": ")
+    if not sep:
+        head, tail = rest, ""
+    items = []
+    if tail:
+        items = [x.strip() for x in tail.split("; ")] if "; " in tail else \
+            [x.strip() for x in re.split(r",\s+(?![^()]*\))", tail)]
+    if extra:
+        items.append(extra.strip())
+    return icon, head.strip(), [i for i in items if i]
+
+
+def highlight_fields(lines: list) -> list:
+    """One embed field per highlight: icon + headline as the name, the details as bullets."""
+    fields = []
+    for line in lines[:20]:
+        icon, head, items = split_highlight(line)
+        value = "\n".join("• " + i for i in items) or "\u200b"
+        fields.append({"name": f"{icon} {head}"[:256], "value": value[:1024], "inline": False})
+    return fields
+
+
 def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals: list,
                        truncated: bool, attachments: list[Path],
                        shop_details: dict | None = None, details: dict | None = None) -> bool:
-    """Post one rich embed per interesting commit. Returns True on success."""
+    """Post one rich embed per interesting commit. Returns True on success.
+    With DISCORD_HIGHLIGHTS_ONLY, only the highlights are sent (a commit without any sends nothing)."""
+    hl_only = DISCORD_HIGHLIGHTS_ONLY and details is not None
+    if hl_only:
+        hl = details.get("__highlights__") or []
+        if not hl:
+            print(DIM("  Discord: highlights-only mode and no highlight in this commit, nothing sent."))
+            return True
+        found, shop_details, vehicle_names, big_deals, attachments, truncated = {}, None, [], [], [], False
+        details = {"__highlights__": hl}
     fields = []
     for category, entries in found.items():
         names_extract = EXTRACTORS.get(category)
@@ -756,6 +797,9 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
         for key, title in (("__br__", "📈 BR changes (detailed)"), ("__new__", "🆕 New vehicle(s)"),
                            ("__revert__", "↩ Revert detected"), ("__highlights__", "⭐ Highlights")):
             if details.get(key):
+                if hl_only and key == "__highlights__":
+                    fields[0:0] = highlight_fields(details[key])
+                    continue
                 fields.insert(0, {"name": title, "value": "\n".join(details[key])[:1024], "inline": False})
         fields = fields[:25]
 
@@ -771,7 +815,7 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
         description += f"\n\n🖼 +{n_img - len(attachments)} more changed image(s) (local copies in wt_pics)"
 
     embed = {
-        "title": f"📦 Datamine commit {commit['sha'][:8]}",
+        "title": (f"⭐ Datamine highlights {commit['sha'][:8]}" if hl_only else f"📦 Datamine commit {commit['sha'][:8]}"),
         "url": commit["url"],
         "description": description[:4096],
         "color": EMBED_COLORS["big"] if big_deals else EMBED_COLORS["normal"],
@@ -785,7 +829,7 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
     # Discord rejects an embed above 6000 characters in total: trim fields, and ship the
     # complete analysis as a markdown attachment instead (nothing is lost).
     md_bytes = b""
-    if details:
+    if details and not hl_only:
         md_bytes = format_detail_markdown(details, None).encode("utf-8")
     fit_embed(embed, note_full=bool(md_bytes))
 
@@ -2337,6 +2381,45 @@ def sound_notes(files: list) -> list:
     return res[:8]
 
 
+_UNIT_FILE_RE = re.compile(r"(?:^|/)gamedata/units/([a-z_]+)/(\w+)\.blkx$")
+_NOT_VEHICLE_DIRS = {"humans", "infantry", "structures"}
+_AI_ID_RE = re.compile(r"(?:^|_)ai_|_ai$")
+_SCENERY_RE = re.compile(r"railway|(?:^|_)tram(?:_|$)|locomotive")
+_UNUSUAL_RE = re.compile(r"(?:^|_)aero(?:_|$)|hovercraft|airship|zeppelin")
+
+
+def unit_model_notes(files: list, new_v: dict) -> list:
+    """Vehicle model files added to gamedata/units: playable-looking ones that are not in the shop
+    yet (a new vehicle shows up here long before the shop), unusual chassis (aerowagons, hovercraft…),
+    and AI / scenery models (coastal missiles, trains) on one short line."""
+    ids = []
+    for f in files:
+        if f.get("status") != "added":
+            continue
+        m = _UNIT_FILE_RE.search(f["path"])
+        if m and m.group(1) not in _NOT_VEHICLE_DIRS and m.group(2) not in ids:
+            ids.append(m.group(2))
+    ids = [i for i in ids if i not in new_v]
+    if not ids:
+        return []
+    ph = lambda e: "{{" + e + "}}"
+    more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
+    unusual = [i for i in ids if _UNUSUAL_RE.search(i)]
+    scenery = [i for i in ids if i not in unusual and (_AI_ID_RE.search(i) or _SCENERY_RE.search(i))]
+    playable = [i for i in ids if i not in unusual and i not in scenery]
+    hl = []
+    if unusual:
+        hl.append("🚂 Unusual vehicle" + ("s" if len(unusual) > 1 else "") + " (aero / rail-car type chassis): "
+                  + ", ".join(ph(i) for i in unusual[:6]) + more(unusual, 6))
+    if playable:
+        hl.append(f"🧩 {len(playable)} new vehicle model(s) in the files, not in the shop yet: "
+                  + ", ".join(ph(i) for i in playable[:8]) + more(playable, 8))
+    if scenery:
+        hl.append(f"🛰️ {len(scenery)} new AI / scenery model(s): "
+                  + ", ".join(scenery[:5]) + more(scenery, 5))
+    return hl
+
+
 def preorder_notes(lang_items: list) -> list:
     """🛒 lines for pre-order packs spotted in the texts (regional_trophies.csv entitlements named
     …_preorder / "Pre-order - X Pack"), with the title / decal rewards that mention them, and a
@@ -2474,8 +2557,8 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
         hl.append("🏆 New trophy: " + ", ".join(t[:3]) + more(t, 3))
-    pre = preorder_notes(lang_items)
-    if pre:                                  # pre-orders go right after the new vehicles
+    pre = unit_model_notes(files, new_v) + preorder_notes(lang_items)
+    if pre:                                  # unusual / new models and pre-orders go right after the new vehicles
         k = sum(1 for l in hl if l.startswith("🆕"))
         hl[k:k] = pre
     return hl
