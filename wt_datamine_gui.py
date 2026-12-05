@@ -820,10 +820,10 @@ CSS = b"""
 .chip.dim { background: alpha(@window_fg_color, 0.1); color: alpha(@window_fg_color, 0.7); }
 .chip.new { background: alpha(@success_bg_color, 0.30); color: @success_color; }
 .highlight { background: alpha(@accent_bg_color, 0.12); }
-.hl-card { padding: 12px 16px; border-radius: 12px; background: alpha(@window_fg_color, 0.05); }
-.hl-icon { font-size: 1.9em; }
-.hl-head { font-size: 1.25em; font-weight: 700; }
-.hl-item { font-size: 1.05em; }
+.hl-card { padding: 8px 14px; border-radius: 12px; background: alpha(@window_fg_color, 0.05); }
+.hl-icon { font-size: 1.4em; }
+.hl-head { font-size: 1em; font-weight: 700; }
+.hl-item { font-size: 0.95em; }
 .newveh { border-left: 4px solid @success_color; }
 .hl-new { border-left: 4px solid @success_color; }
 .hl-br { border-left: 4px solid @warning_color; }
