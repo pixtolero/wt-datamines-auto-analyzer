@@ -68,6 +68,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
@@ -313,6 +314,23 @@ def fetch_recent_commits(per_page: int = FETCH_DEPTH) -> list | None:
     ]
 
 
+_PROGRESS = threading.local()
+
+
+def set_progress(cb) -> None:
+    """Register, for the CURRENT thread, a callback cb(fraction 0..1, text) fed during a long analysis."""
+    _PROGRESS.cb = cb
+
+
+def progress(frac: float, text: str = "") -> None:
+    cb = getattr(_PROGRESS, "cb", None)
+    if cb:
+        try:
+            cb(max(0.0, min(1.0, frac)), text)
+        except Exception:
+            pass
+
+
 def fetch_commit_details(sha: str) -> tuple[list | None, bool, str | None]:
     """Return ([{path, status, patch?}] or None on failure, truncated, parent_sha).
     The unified diff ("patch") is kept ONLY for shop files (wpcost/shop) —
@@ -503,7 +521,10 @@ def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
             and 0 < (f.get("changes") or 0) <= LOCAL_DIFF_MAX_LINES]
     cand.sort(key=lambda f: (not VEHICLE_FILE_RE.match(f["path"]), f.get("changes") or 0))
     done = 0
-    for f in key + cand[:LOCAL_DIFF_MAX_FILES]:
+    todo = key + cand[:LOCAL_DIFF_MAX_FILES]
+    for n, f in enumerate(todo, 1):
+        if n % 5 == 1 or n == len(todo):
+            progress(0.2 + 0.65 * n / len(todo), f"Rebuilding diffs {n}/{len(todo)}")
         new, old = raw_lines(sha, f["path"]), raw_lines(parent_sha, f["path"])
         if new is None or old is None:
             continue
@@ -521,6 +542,7 @@ def _paged_files(url_base: str) -> list:
     files, page = [], 0
     while page < FILES_MAX_PAGES:
         page += 1
+        progress(0.02 + 0.08 * page / FILES_MAX_PAGES, f"Listing files (page {page})")
         data = github_get(f"{url_base}per_page={FILES_PER_PAGE}&page={page}")
         got = (data or {}).get("files") if isinstance(data, dict) else None
         if not got:
@@ -2793,6 +2815,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     out: dict[str, list] = {}
     if resolve_names:
         fill_missing_patches(files, sha, parent_sha)
+    progress(0.88, "Building the analysis")
     rev = revert_note(files, sha, parent_sha) if resolve_names else []
     if rev:
         out["__revert__"] = rev

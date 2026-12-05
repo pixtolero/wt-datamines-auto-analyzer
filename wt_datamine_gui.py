@@ -113,8 +113,11 @@ def fetch_versions() -> dict:
     return out
 
 
-def analyze(sha: str, commit: dict | None = None) -> dict | None:
-    """Same pipeline as the CLI: files -> categories + detailed notes."""
+def analyze(sha: str, commit: dict | None = None, on_progress=None) -> dict | None:
+    """Same pipeline as the CLI: files -> categories + detailed notes.
+    on_progress(fraction, text) is called from this (worker) thread."""
+    wt.set_progress(on_progress)
+    wt.progress(0.0, "Fetching the commit")
     data = _quiet(wt.fetch_commit_full, sha)
     files, truncated, parent_sha = wt.commit_files(data)
     if files is None:
@@ -127,10 +130,13 @@ def analyze(sha: str, commit: dict | None = None) -> dict | None:
         "date": (c.get("author") or {}).get("date", ""),
         "url": data.get("html_url", ""),
     }
+    wt.progress(0.12, "Reading the shop")
     shop = _quiet(wt.build_shop_details, files, parent_sha, commit["sha"])
+    wt.progress(0.18, "Classifying changes")
     found = wt.normalize_categories(wt.classify_changes(files))
     details = _quiet(wt.detail_notes, files, commit["sha"], parent_sha=parent_sha)
     version_only = bool(files) and all(f["path"] == "version" for f in files)
+    wt.progress(0.96, "Finishing")
     images = image_paths(files, skip={p for _, p in highlight_images(details)})
     return {
         "images": images,
@@ -225,7 +231,7 @@ STRINGS = {
         "prefs_autostart_sub": "Starts in the background without opening the window",
         "bg_hint_title": "Still running in the background",
         "g_hl_images": 'Highlight images ({n})',
-        "search_tip": 'Search this commit (Ctrl+F)', "search_placeholder": 'Search sections, vehicles, values…', "search_results": '{n} match(es) in {m} section(s)', "search_none": 'No match',
+        "search_tip": 'Search this commit (Ctrl+F)', "search_placeholder": 'Search sections, vehicles, values…', "search_results": '{n} match(es) in {m} section(s)', "search_none": 'No match', "search_files": '{n} changed file(s) match (paths)',
         "prefs_hl_only": 'Highlights only', "prefs_hl_only_sub": 'Send only the highlights (new vehicles, BR changes, pre-orders…) as a short message; commits without highlights are not sent', "discord_no_hl": 'No highlight in this commit: nothing sent to Discord',
         "part": "Part {n}", "sections_range": "Sections {a}–{b} of {n}", "show_more": "Show {n} more",
         "tray_show": "Show window", "tray_check": "Check for new commits",
@@ -292,7 +298,7 @@ STRINGS = {
         "prefs_autostart_sub": "Démarre en arrière-plan sans ouvrir la fenêtre",
         "bg_hint_title": "Toujours actif en arrière-plan",
         "g_hl_images": 'Images des highlights ({n})',
-        "search_tip": 'Rechercher dans ce commit (Ctrl+F)', "search_placeholder": 'Rechercher une section, un véhicule, une valeur…', "search_results": '{n} résultat(s) dans {m} section(s)', "search_none": 'Aucun résultat',
+        "search_tip": 'Rechercher dans ce commit (Ctrl+F)', "search_placeholder": 'Rechercher une section, un véhicule, une valeur…', "search_results": '{n} résultat(s) dans {m} section(s)', "search_none": 'Aucun résultat', "search_files": '{n} fichier(s) modifié(s) correspondent (chemins)',
         "prefs_hl_only": 'Highlights uniquement', "prefs_hl_only_sub": "N'envoyer que les highlights (nouveaux véhicules, changements de BR, pre-orders…) en message court ; les commits sans highlight ne sont pas envoyés", "discord_no_hl": 'Aucun highlight dans ce commit : rien envoyé sur Discord',
         "part": "Partie {n}", "sections_range": "Sections {a}–{b} sur {n}", "show_more": "Afficher {n} de plus",
         "tray_show": "Afficher la fenêtre", "tray_check": "Vérifier les nouveaux commits",
@@ -404,7 +410,7 @@ STRINGS = {
         "prefs_autostart_sub": "Si avvia in background senza aprire la finestra",
         "bg_hint_title": "Ancora attivo in background",
         "g_hl_images": 'Immagini degli highlight ({n})',
-        "search_tip": 'Cerca in questo commit (Ctrl+F)', "search_placeholder": 'Cerca sezioni, veicoli, valori…', "search_results": '{n} risultati in {m} sezioni', "search_none": 'Nessun risultato',
+        "search_tip": 'Cerca in questo commit (Ctrl+F)', "search_placeholder": 'Cerca sezioni, veicoli, valori…', "search_results": '{n} risultati in {m} sezioni', "search_none": 'Nessun risultato', "search_files": '{n} file modificati corrispondono (percorsi)',
         "prefs_hl_only": 'Solo highlight', "prefs_hl_only_sub": 'Invia solo gli highlight (nuovi veicoli, modifiche ai BR, preordini…) in un messaggio breve; i commit senza highlight non vengono inviati', "discord_no_hl": 'Nessun highlight in questo commit: nulla inviato a Discord',
         "part": "Parte {n}", "sections_range": "Sezioni {a}–{b} di {n}", "show_more": "Mostra altri {n}",
         "tray_show": "Mostra la finestra", "tray_check": "Controlla nuovi commit",
@@ -516,7 +522,7 @@ STRINGS = {
         "prefs_autostart_sub": "Se inicia en segundo plano sin abrir la ventana",
         "bg_hint_title": "Sigue activo en segundo plano",
         "g_hl_images": 'Imágenes de los destacados ({n})',
-        "search_tip": 'Buscar en este commit (Ctrl+F)', "search_placeholder": 'Buscar secciones, vehículos, valores…', "search_results": '{n} resultados en {m} secciones', "search_none": 'Sin resultados',
+        "search_tip": 'Buscar en este commit (Ctrl+F)', "search_placeholder": 'Buscar secciones, vehículos, valores…', "search_results": '{n} resultados en {m} secciones', "search_none": 'Sin resultados', "search_files": '{n} archivos modificados coinciden (rutas)',
         "prefs_hl_only": 'Solo destacados', "prefs_hl_only_sub": 'Envía solo los destacados (vehículos nuevos, cambios de BR, reservas…) en un mensaje corto; los commits sin destacados no se envían', "discord_no_hl": 'Ningún destacado en este commit: nada enviado a Discord',
         "part": "Parte {n}", "sections_range": "Secciones {a}–{b} de {n}", "show_more": "Mostrar {n} más",
         "tray_show": "Mostrar ventana", "tray_check": "Buscar nuevos commits",
@@ -628,7 +634,7 @@ STRINGS = {
         "prefs_autostart_sub": "Запускается в фоне, окно не открывается",
         "bg_hint_title": "Работает в фоне",
         "g_hl_images": 'Изображения главного ({n})',
-        "search_tip": 'Поиск в этом коммите (Ctrl+F)', "search_placeholder": 'Искать разделы, технику, значения…', "search_results": 'Совпадений: {n}, разделов: {m}', "search_none": 'Ничего не найдено',
+        "search_tip": 'Поиск в этом коммите (Ctrl+F)', "search_placeholder": 'Искать разделы, технику, значения…', "search_results": 'Совпадений: {n}, разделов: {m}', "search_none": 'Ничего не найдено', "search_files": 'Совпавших изменённых файлов: {n} (пути)',
         "prefs_hl_only": 'Только главное', "prefs_hl_only_sub": 'Отправлять только главное (новая техника, изменения БР, предзаказы…) коротким сообщением; коммиты без главного не отправляются', "discord_no_hl": 'В этом коммите нет главного: в Discord ничего не отправлено',
         "part": "Часть {n}", "sections_range": "Разделы {a}–{b} из {n}", "show_more": "Показать ещё {n}",
         "tray_show": "Показать окно", "tray_check": "Проверить новые коммиты",
@@ -740,7 +746,7 @@ STRINGS = {
         "prefs_autostart_sub": "Startet im Hintergrund, ohne das Fenster zu öffnen",
         "bg_hint_title": "Läuft weiter im Hintergrund",
         "g_hl_images": 'Highlight-Bilder ({n})',
-        "search_tip": 'In diesem Commit suchen (Ctrl+F)', "search_placeholder": 'Abschnitte, Fahrzeuge, Werte suchen…', "search_results": '{n} Treffer in {m} Abschnitten', "search_none": 'Keine Treffer',
+        "search_tip": 'In diesem Commit suchen (Ctrl+F)', "search_placeholder": 'Abschnitte, Fahrzeuge, Werte suchen…', "search_results": '{n} Treffer in {m} Abschnitten', "search_none": 'Keine Treffer', "search_files": '{n} geänderte Dateien passen (Pfade)',
         "prefs_hl_only": 'Nur Highlights', "prefs_hl_only_sub": 'Nur die Highlights (neue Fahrzeuge, BR-Änderungen, Vorbestellungen…) als kurze Nachricht senden; Commits ohne Highlights werden nicht gesendet', "discord_no_hl": 'Keine Highlights in diesem Commit: nichts an Discord gesendet',
         "part": "Teil {n}", "sections_range": "Abschnitte {a}–{b} von {n}", "show_more": "{n} weitere anzeigen",
         "tray_show": "Fenster anzeigen", "tray_check": "Nach neuen Commits suchen",
@@ -1268,7 +1274,8 @@ class Window(Adw.ApplicationWindow):
                                     description=tr("empty_desc"))
         self.stack.add_named(self.empty, "empty")
         self.spinner = Adw.StatusPage(title=tr("loading"))
-        self.spinner.set_child(Gtk.Spinner(spinning=True, width_request=32, height_request=32))
+        self.pbar = Gtk.ProgressBar(show_text=True, width_request=320, halign=Gtk.Align.CENTER)
+        self.spinner.set_child(self.pbar)
         self.stack.add_named(self.spinner, "loading")
         self.page = Adw.PreferencesPage()
         self.stack.add_named(self.page, "detail")
@@ -1347,11 +1354,23 @@ class Window(Adw.ApplicationWindow):
         if sha in self.cache:
             self._render(self.cache[sha])
             return
-        self.stack.set_visible_child_name("loading")
+        self._loading(sha)
         def work():
-            res = analyze(sha, commit)
+            res = analyze(sha, commit, lambda f, t: GLib.idle_add(self._set_progress, sha, f, t))
             GLib.idle_add(self._analysed, sha, res)
         threading.Thread(target=work, daemon=True).start()
+
+    def _loading(self, sha):
+        self._loading_sha = sha
+        self.pbar.set_fraction(0.0)
+        self.pbar.set_text(tr("loading"))
+        self.stack.set_visible_child_name("loading")
+
+    def _set_progress(self, sha, frac, text):
+        if getattr(self, "_loading_sha", None) == sha:          # ignore other commits' background analyses
+            self.pbar.set_fraction(frac)
+            self.pbar.set_text(f"{text} · {int(frac * 100)} %")
+        return False
 
     def _analysed(self, sha, res):
         if res is None:
@@ -1373,6 +1392,7 @@ class Window(Adw.ApplicationWindow):
         for g in list(getattr(self, "_groups", [])):
             self.page.remove(g)
         self._groups = []
+        self._files_group = None
         if res["version_only"]:
             g = Adw.PreferencesGroup(title=tr("g_version"))
             g.add(Adw.ActionRow(title=tr("version_only_title"),
@@ -1525,6 +1545,38 @@ class Window(Adw.ApplicationWindow):
         render = getattr(self, "_sections_render", None)
         if render:
             render(q)
+        self._files_hits(q)
+
+    def _files_hits(self, q: str):
+        """The analysis only describes what it could diff; a name such as "leclerc" may only occur in the
+        PATHS of changed files, so list those too (status and size of the change)."""
+        old = getattr(self, "_files_group", None)
+        if old is not None:
+            self.page.remove(old)
+            if old in self._groups:
+                self._groups.remove(old)
+            self._files_group = None
+        if not q or not self.current:
+            return
+        fq = q.casefold()
+        hits = [f for f in self.current["files"] if fq in f["path"].casefold()]
+        if not hits:
+            return
+        g = Adw.PreferencesGroup(title=tr("search_files", n=len(hits)))
+        sym = {"added": "+", "removed": "−", "modified": "≠", "renamed": "→"}
+        for f in hits[:200]:
+            name = f["path"].rsplit("/", 1)[-1]
+            r = Adw.ActionRow(title=hilite(name, q), subtitle=GLib.markup_escape_text(f["path"]))
+            r.set_title_lines(0)
+            r.set_subtitle_lines(0)
+            r.set_selectable(True)
+            ch = f"{sym.get(f['status'], '?')} {f.get('changes') or 0}"
+            c = Gtk.Label(label=ch, valign=Gtk.Align.CENTER)
+            c.add_css_class("chip")
+            r.add_suffix(c)
+            g.add(r)
+        self._files_group = g
+        self._add_group(g)
 
     def _highlights(self, res):
         d = res["details"]
@@ -1711,9 +1763,9 @@ class Window(Adw.ApplicationWindow):
             if full:
                 self.listbox.select_row(self.rows[full])
                 return
-            self.stack.set_visible_child_name("loading")
+            self._loading(ref)
             def work():
-                res = analyze(ref)
+                res = analyze(ref, None, lambda f, t: GLib.idle_add(self._set_progress, ref, f, t))
                 GLib.idle_add(self._analysed_manual, res)
             threading.Thread(target=work, daemon=True).start()
         dlg.connect("response", done)
