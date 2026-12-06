@@ -2,6 +2,12 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.3.3] - 2026-12-06
+
+### Changed
+- **Discord *highlights only*** now sends the complete highlights as text instead of a 25-field embed: one coloured embed per category (🆕 new vehicles, 📈 BR changes, 🛒 pre-orders, 🚂 vehicle models, 🪖 infantry, 🎉 events, 🎨 skins & art, 🔊 sounds…), as many messages as Discord's limits require (10 embeds / 6000 characters each), then the relevant images. Nothing is cut and BR changes no longer disappear behind the new vehicles.
+- The Markdown file is no longer attached to Discord messages.
+
 ## [1.3.2] - 2026-12-06
 
 ### Added

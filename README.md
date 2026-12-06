@@ -17,7 +17,7 @@ Automated **War Thunder datamine analyzer**: watches [gszabi99/War-Thunder-Datam
 - **Images**: changed images are downloaded and shown as thumbnails (click to open); new ones are also linked in the report.
 - **Game versions**: the sidebar shows the current *dev* version (datamine), the *WiP live* and the *regular live* versions ([War-Thunder-Live-Version](https://github.com/gszabi99/War-Thunder-Live-Version)).
 - **Background watching & notifications**: close the window and the app keeps polling; a desktop notification is sent for each new commit (new vehicles only, notable commits, or every commit: your choice). Optional start at login, hidden.
-- **Discord alerts**: optionally *highlights only* (a short embed with just the notable findings); send any analysis to a webhook (button in the GUI), or automatically for new notable commits. Each commit is alerted only once, even if you use both the GUI and the command line (shared state file).
+- **Discord alerts**: optionally *highlights only* (every notable finding as text, one coloured embed per category, over several messages if needed, then the images); send any analysis to a webhook (button in the GUI), or automatically for new notable commits. Each commit is alerted only once, even if you use both the GUI and the command line (shared state file).
 - **Analyse any commit**: paste a SHA or a commit URL.
 - **Search** in the displayed commit (`Ctrl+F`): filters the highlights and all sections of all parts, highlighting the hits.
 - **Copy as Markdown**, **open on GitHub**, filter out commits with nothing notable.
@@ -139,7 +139,7 @@ The GUI saves its settings in `~/.config/wt_datamine_gui.json` (language, sync i
 |---|---|---|
 | `GITHUB_TOKEN` | *(none)* | **Strongly recommended**: raises the GitHub API limit from 60 to 5000 requests/hour. A version-bump backlog can burn the anonymous limit in one run. |
 | `DATAMINE_DISCORD_WEBHOOK_URL` | *(none)* | Discord webhook for alerts (`DISCORD_WEBHOOK_URL` also works). In the GUI you can set your own in Preferences instead. |
-| `DATAMINE_DISCORD_HIGHLIGHTS_ONLY` | *(off)* | `1` sends only the highlights to Discord, as a short embed with one field per highlight (a commit without any highlight sends nothing). In the GUI: *Highlights only* in the Discord section of Preferences. |
+| `DATAMINE_DISCORD_HIGHLIGHTS_ONLY` | *(off)* | `1` sends only the highlights to Discord: all of them, as text in one coloured embed per category (new vehicles, BR changes, pre-orders, vehicle models, events, skins, sounds…), split over several messages when Discord's limits require it, then the relevant images (a commit without any highlight sends nothing). In the GUI: *Highlights only* in the Discord section of Preferences. |
 | `DATAMINE_POLL_INTERVAL` | `900` | Seconds between polls (GUI: *Sync interval* in Preferences, minimum 1 minute). |
 | `DATAMINE_STATE_FILE` | `~/.cache/wt_datamine_last_sha.json` | Last analysed commit + "already alerted" ledger, shared by the GUI and the CLI. |
 | `PIXTO_MONITOR_PATH` | `~/PixtoMonitor` | Base folder for downloaded images, dumps and cron logs. |

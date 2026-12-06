@@ -36,7 +36,8 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Monochrome tray icon, progress bar, smarter search.</p><ul>"
+    "<p>Complete Discord highlights, monochrome tray icon, progress bar, smarter search.</p><ul>"
+    "<li>Discord &quot;highlights only&quot;: every highlight as text, one coloured embed per category, then the images (no Markdown file)</li>"
     "<li>Monochrome system-tray icon that follows the panel colours</li>"
     "<li>Progress bar while a commit is analysed</li>"
     "<li>Search also matches the paths of changed files</li>"

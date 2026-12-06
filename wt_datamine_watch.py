@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.3.2"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.3.3"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -717,7 +717,7 @@ def _embed_size(embed: dict) -> int:
     return n + sum(len(f["name"]) + len(f["value"]) for f in embed.get("fields", []))
 
 
-def fit_embed(embed: dict, note_full: bool = False) -> None:
+def fit_embed(embed: dict) -> None:
     """Shrink an embed in place until it fits Discord's limits: long field values are cut
     first, then trailing fields are dropped."""
     fields = embed.get("fields", [])
@@ -736,10 +736,9 @@ def fit_embed(embed: dict, note_full: bool = False) -> None:
     while fields and _embed_size(embed) > EMBED_TOTAL_MAX - 120:
         fields.pop()
         dropped += 1
-    if dropped or note_full:
+    if dropped:
         fields.append({"name": "…", "inline": False,
-                       "value": (f"{dropped} more section(s) not shown — " if dropped else "")
-                                + "full analysis in the attached analysis_*.md file"})
+                       "value": f"{dropped} more section(s) not shown — enable \"highlights only\" to get everything as text"})
 
 
 def highlight_attachments(sha: str, entries: list, limit: int = 9) -> list:
@@ -770,25 +769,147 @@ def split_highlight(line: str):
     return icon, head.strip(), [i for i in items if i]
 
 
-def highlight_fields(lines: list) -> list:
-    """Embed fields: icon + headline as the name, the details as bullets. A highlight longer than the
-    1024 characters of one field continues in further fields (name suffixed "(2/3)"): nothing is cut."""
-    fields = []
-    for line in lines:
-        icon, head, items = split_highlight(line)
-        chunks, cur, size = [], [], 0
-        for it in items:
-            bullet = "• " + it
-            if cur and size + len(bullet) + 1 > 1000:
-                chunks.append(cur)
+
+# Highlights-only mode: the COMPLETE highlights are sent as text, one embed per category (coloured),
+# packed into as many messages as Discord's limits require (10 embeds / 6000 characters per message).
+HL_DISCORD_GROUPS = (       # (icons, title, colour)
+    (("🆕",), "🆕 New vehicles", 0x57F287),
+    (("📈",), "📈 BR changes", 0xF39C12),
+    (("🛒",), "🛒 Pre-orders", 0xF1C40F),
+    (("🚂", "🧩", "🛰️"), "🚂 Vehicle models", 0xE74C3C),
+    (("🪖",), "🪖 Infantry", 0x95A5A6),
+    (("🎉",), "🎉 Events", 0x3498DB),
+    (("🎨", "🏷"), "🎨 Skins & art", 0x9B59B6),
+    (("🔊",), "🔊 Sounds", 0xE67E22),
+)
+HL_EMBED_DESC_MAX = 3900
+
+
+def highlight_text(line: str, icon_too: bool = False) -> str:
+    """One highlight as markdown: "**Name [USA]** — tier IX · BR 15.0", long detail lists as bullets
+    (the icon is already in the embed title, except for the "other" group)."""
+    icon, head, items = split_highlight(line)
+    lead = f"{icon} " if icon_too else ""
+    if not items:
+        return f"{lead}**{head}**"
+    inline = " · ".join(items)
+    if len(items) <= 4 and len(inline) <= 170:
+        return f"{lead}**{head}** — {inline}"
+    return f"{lead}**{head}**\n" + "\n".join(f"• {i}" for i in items)
+
+
+def _chunk_lines(lines: list, limit: int) -> list:
+    chunks, cur, size = [], [], 0
+    for ln in lines:
+        while len(ln) > limit:                                   # absurdly long single entry: hard split
+            cut = ln.rfind("\n", 0, limit)
+            cut = cut if cut > 0 else limit
+            if cur:
+                chunks.append("\n".join(cur))
                 cur, size = [], 0
-            cur.append(bullet[:1000])
-            size += len(bullet) + 1
-        chunks.append(cur)
+            chunks.append(ln[:cut])
+            ln = ln[cut:].lstrip("\n")
+        if cur and size + len(ln) + 1 > limit:
+            chunks.append("\n".join(cur))
+            cur, size = [], 0
+        cur.append(ln)
+        size += len(ln) + 1
+    if cur:
+        chunks.append("\n".join(cur))
+    return chunks
+
+
+def discord_highlight_messages(commit: dict, hl: list, n_images: int = 0, color: int | None = None) -> list:
+    """The highlights as a list of Discord messages, each a list of embeds that respects the limits."""
+    buckets = {title: [] for _, title, _ in HL_DISCORD_GROUPS}
+    other = []
+    for line in hl:
+        icon = line.split(" ", 1)[0]
+        for icons, title, _ in HL_DISCORD_GROUPS:
+            if icon in icons:
+                buckets[title].append(line)
+                break
+        else:
+            other.append(line)
+    sections = [(title, col, buckets[title]) for _, title, col in HL_DISCORD_GROUPS if buckets[title]]
+    if other:
+        sections.append(("⭐ Other highlights", 0x7F8C8D, other))
+    summary = " · ".join(f"{t.split(' ', 1)[0]} {len(ls)}" for t, _, ls in sections)
+    head = {
+        "title": f"⭐ Datamine highlights {commit['sha'][:8]}",
+        "url": commit["url"],
+        "description": (commit["message"][:300] + (f"\n\n{summary}" if summary else ""))[:4000],
+        "color": color if color is not None else EMBED_COLORS["normal"],
+        "footer": {"text": f"{REPO} • by {commit['author']}"},
+        "timestamp": commit["date"] or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if n_images:
+        head["description"] += f"\n\n🖼 {n_images} image(s) attached below."
+    embeds = [head]
+    for title, col, lines in sections:
+        chunks = _chunk_lines([highlight_text(l, title.startswith("⭐")) for l in lines], HL_EMBED_DESC_MAX)
         for i, ch in enumerate(chunks):
-            name = f"{icon} {head}" if i == 0 else f"↳ {head} ({i + 1}/{len(chunks)})"
-            fields.append({"name": name[:256], "value": "\n".join(ch) or "\u200b", "inline": False})
-    return fields
+            name = f"{title} ({len(lines)})" if len(chunks) == 1 else \
+                (f"{title} ({len(lines)})" if i == 0 else f"{title} — {i + 1}/{len(chunks)}")
+            embeds.append({"title": name[:256], "description": ch, "color": col})
+    messages, cur, size = [], [], 0
+    for e in embeds:
+        n = _embed_size(e)
+        if cur and (len(cur) >= 10 or size + n > EMBED_TOTAL_MAX):
+            messages.append(cur)
+            cur, size = [], 0
+        cur.append(e)
+        size += n
+    if cur:
+        messages.append(cur)
+    return messages
+
+
+def _discord_files(paths: list) -> list:
+    files = []
+    for i, p in enumerate(paths):
+        mime = {".png": "image/png", ".webp": "image/webp", ".gif": "image/gif"}.get(p.suffix.lower(), "image/jpeg")
+        files.append((f"files[{i}]", (p.name, p.read_bytes(), mime)))
+    return files
+
+
+def _discord_post(payload: dict, paths: list | None = None) -> bool:
+    def once():
+        if paths:
+            return requests.post(DISCORD_WEBHOOK_URL, data={"payload_json": json.dumps(payload)},
+                                 files=_discord_files(paths), timeout=HTTP_TIMEOUT)
+        return requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=HTTP_TIMEOUT)
+    resp = once()
+    if resp.status_code == 429:
+        time.sleep(float(resp.json().get("retry_after", 2)))
+        resp = once()
+    if resp.status_code not in (200, 204):
+        print(RED(f"  Discord webhook failed ({resp.status_code}): {resp.text[:200]}"))
+        return False
+    return True
+
+
+def send_discord_highlights(commit: dict, hl: list, attachments: list, color: int | None = None) -> bool:
+    """Highlights-only mode: every highlight as text (several messages when needed), then the images."""
+    messages = discord_highlight_messages(commit, hl, len(attachments), color)
+    try:
+        for i, embeds in enumerate(messages):
+            last = i == len(messages) - 1
+            payload = {"username": "WT Datamine Watch", "embeds": embeds}
+            if last and attachments:
+                if not _discord_post(payload, attachments):
+                    return False
+            elif not _discord_post(payload):
+                return False
+            if not last:
+                time.sleep(0.6)                                  # stay far from the webhook rate limit
+        return True
+    except requests.RequestException as exc:
+        print(RED(f"  Discord webhook unreachable: {exc}"))
+        return False
+    except OSError as exc:
+        print(RED(f"  Could not read image for Discord: {exc}"))
+        return False
 
 
 def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals: list,
@@ -802,10 +923,9 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
         if not hl:
             print(DIM("  Discord: highlights-only mode and no highlight in this commit, nothing sent."))
             return True
-        found, shop_details, vehicle_names, big_deals, truncated = {}, None, [], [], False
         attachments = highlight_attachments(commit["sha"], details.get("__images__") or [])
-        details = {"__highlights__": hl}
-    fields, all_fields = [], None
+        return send_discord_highlights(commit, hl, attachments, EMBED_COLORS["big"] if big_deals else None)
+    fields = []
     for category, entries in found.items():
         names_extract = EXTRACTORS.get(category)
         names = names_extract(entries) if names_extract else []
@@ -854,11 +974,7 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
         for key, title in (("__br__", "📈 BR changes (detailed)"), ("__new__", "🆕 New vehicle(s)"),
                            ("__revert__", "↩ Revert detected"), ("__highlights__", "⭐ Highlights")):
             if details.get(key):
-                if hl_only and key == "__highlights__":
-                    fields[0:0] = highlight_fields(details[key])
-                    continue
                 fields.insert(0, {"name": title, "value": "\n".join(details[key])[:1024], "inline": False})
-        all_fields = fields                  # what the embed cannot hold goes in the attached file
         fields = fields[:25]
 
     description = commit["message"][:300]
@@ -884,19 +1000,9 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
     if attachments:
         embed["image"] = {"url": f"attachment://{attachments[0].name}"}
 
-    # Discord rejects an embed above 6000 characters in total: trim fields, and ship the
-    # complete analysis as a markdown attachment instead (nothing is lost).
-    md_bytes = b""
-    if details and not hl_only:
-        md_bytes = format_detail_markdown(details, None, full=True).encode("utf-8")
-    elif hl_only and (len(all_fields or fields) > 25 or _embed_size({**embed, "fields": all_fields or fields}) > EMBED_TOTAL_MAX):
-        # more highlights than one embed can hold: the complete list goes in an attached file
-        md_bytes = ("# Highlights\n\n" + "\n".join(f"- {l}" for l in details["__highlights__"])).encode("utf-8")
-    md_bytes = md_bytes[:DISCORD_FILE_MAX]
-    if hl_only and md_bytes:
-        embed["description"] = (embed.get("description") or "") + \
-            f"\n\n📎 All {len(details['__highlights__'])} highlights are in the attached file."
-    fit_embed(embed, note_full=bool(md_bytes) and not hl_only)
+    # Discord rejects an embed above 6000 characters in total: trim what does not fit (the complete,
+    # untruncated text is what the highlights-only mode sends).
+    fit_embed(embed)
 
     payload = {"username": "WT Datamine Watch", "embeds": [embed]}
 
@@ -907,13 +1013,10 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
                    "image/webp" if p.suffix.lower() == ".webp" else \
                    "image/gif" if p.suffix.lower() == ".gif" else "image/jpeg"
             files.append((f"files[{i}]", (p.name, p.read_bytes(), mime)))
-        if md_bytes:
-            files.append((f"files[{len(attachments)}]",
-                          (f"{'highlights' if hl_only else 'analysis'}_{commit['sha'][:8]}.md", md_bytes, "text/markdown")))
         return files
 
     def post():
-        if attachments or md_bytes:
+        if attachments:
             return requests.post(DISCORD_WEBHOOK_URL, data={"payload_json": json.dumps(payload)},
                                  files=build_files(), timeout=HTTP_TIMEOUT)
         return requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=HTTP_TIMEOUT)
