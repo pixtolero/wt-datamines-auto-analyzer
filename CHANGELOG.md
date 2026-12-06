@@ -2,6 +2,17 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.3.2] - 2026-12-06
+
+### Added
+- **Monochrome system-tray icon** (axe and magnifier, `…-symbolic.svg`) that follows the panel colours; installed by `install.sh`. *Run in the background* and *Start at login* stay in Preferences.
+- **Progress bar** (with the current step) while a commit is being analysed.
+- Search also lists the **changed files whose path matches** (status and size of the change), for names that only appear in file paths.
+
+### Changed
+- The icon now shows a **pickaxe** instead of an axe (application icon and monochrome tray icon).
+- Smaller titles, icons and cards in the highlights.
+
 ## [1.3.1] - 2026-12-05
 
 ### Added

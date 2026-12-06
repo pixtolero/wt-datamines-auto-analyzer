@@ -36,7 +36,11 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>See everything: nothing is cut any more.</p><ul>"
+    "<p>Monochrome tray icon, progress bar, smarter search.</p><ul>"
+    "<li>Monochrome system-tray icon that follows the panel colours</li>"
+    "<li>Progress bar while a commit is analysed</li>"
+    "<li>Search also matches the paths of changed files</li>"
+    "<li>Smaller highlight titles</li>"
     "<li>Highlights list every vehicle, BR change, sound and unlock (no more &quot;+N more&quot;)</li>"
     "<li>Images of the new vehicles, frames and decals shown in the highlights</li>"
     "<li>Discord &quot;highlights only&quot; now attaches those images</li>"

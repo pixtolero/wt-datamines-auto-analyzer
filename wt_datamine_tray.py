@@ -7,6 +7,7 @@ happens and the app works as before.
 """
 import os
 import sys
+from pathlib import Path
 
 from gi.repository import Gio, GLib
 
@@ -97,6 +98,7 @@ class Tray:
 
     def __init__(self, app_id: str, title: str, items: list, on_activate):
         self.app_id, self.title, self.on_activate = app_id, title, on_activate
+        self.icon_name = self._pick_icon(app_id)
         self.items = items
         self.revision = 1
         self.conn = None
@@ -106,6 +108,16 @@ class Tray:
         self._have_name = False
         self._watcher = False
         self.bus_name = f"org.kde.StatusNotifierItem-{os.getpid()}-1"
+
+    @staticmethod
+    def _pick_icon(app_id: str) -> str:
+        """Monochrome "<id>-symbolic" icon (follows the panel colours) when installed, else the colour icon."""
+        data = Path(os.environ.get("XDG_DATA_HOME") or Path.home() / ".local" / "share")
+        dirs = [data] + [Path(d) for d in (os.environ.get("XDG_DATA_DIRS") or "/usr/local/share:/usr/share").split(":")]
+        name = f"{app_id}-symbolic"
+        if any((d / "icons" / "hicolor" / "symbolic" / "apps" / f"{name}.svg").is_file() for d in dirs):
+            return name
+        return app_id
 
     # --- lifecycle -------------------------------------------------------------------------------
     def start(self) -> bool:
@@ -175,7 +187,7 @@ class Tray:
             "Title": GLib.Variant("s", self.title),
             "Status": GLib.Variant("s", "Active"),
             "WindowId": GLib.Variant("i", 0),
-            "IconName": GLib.Variant("s", self.app_id),
+            "IconName": GLib.Variant("s", self.icon_name),
             "OverlayIconName": GLib.Variant("s", ""),
             "AttentionIconName": GLib.Variant("s", ""),
             "ItemIsMenu": GLib.Variant("b", False),
