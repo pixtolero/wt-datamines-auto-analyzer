@@ -172,3 +172,11 @@ Versions follow [Semantic Versioning](https://semver.org/) and are tagged on Git
 ## License
 
 MIT, see [LICENSE](LICENSE).
+
+## Tests
+
+```
+python -m unittest discover -s tests -v
+```
+
+No network and no GTK needed. They check the Discord limits (10 embeds / 6000 characters per message, nothing dropped), the highlights of a real big update stored in `tests/fixtures/` (37 new vehicles, NKL-26) and that every UI string used is translated. GitHub Actions runs them on each push and pull request, and the release workflow only publishes when they pass.

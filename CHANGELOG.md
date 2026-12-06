@@ -2,6 +2,16 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.4.0] - 2026-12-06
+
+### Added
+- **Export a highlight**: each highlight card has a copy menu (*Copy as Markdown* / *Copy as image*; the image is rendered from the card and put on the clipboard).
+- **Automated tests** (`python -m unittest discover -s tests`): Discord limits, nothing dropped from the highlights, the 2.62.0.21 big update as a golden test (37 new vehicles, NKL-26), translations. They run on every push and pull request, and a release is only created when they pass.
+
+### Changed
+- **Discord, normal mode**, now uses the same layout as *highlights only*: header, then one coloured embed per category (highlights, changed files by category, shop details, detailed notes), as many messages as needed up to 6, with a note when the rest is cut. The Markdown file and the 25-field embed are gone.
+- The progress bar labels are translated (English, French, Italian, Spanish, Russian, German).
+
 ## [1.3.3] - 2026-12-06
 
 ### Changed

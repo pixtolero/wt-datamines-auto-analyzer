@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.3.3"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.4.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -113,6 +113,7 @@ load_env_file()
 # Webhook from environment / .env only — never hardcode it here (public repo!).
 DISCORD_WEBHOOK_URL = os.getenv("DATAMINE_DISCORD_WEBHOOK_URL", "")
 # Send only the "Highlights" (compact embed, no file lists / images / full analysis) to the webhook.
+DISCORD_MAX_MESSAGES = 6                  # a normal-mode alert never floods the channel with more messages
 DISCORD_FILE_MAX = 8 * 1024 * 1024        # attachments stay well under Discord's file size limit
 DISCORD_HIGHLIGHTS_ONLY = os.getenv("DATAMINE_DISCORD_HIGHLIGHTS_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -322,11 +323,12 @@ def set_progress(cb) -> None:
     _PROGRESS.cb = cb
 
 
-def progress(frac: float, text: str = "") -> None:
+def progress(frac: float, key: str = "", **kw) -> None:
+    """Report progress: `key` is a translation key of the GUI (p_fetch, p_files, p_diffs…), kw its arguments."""
     cb = getattr(_PROGRESS, "cb", None)
     if cb:
         try:
-            cb(max(0.0, min(1.0, frac)), text)
+            cb(max(0.0, min(1.0, frac)), key, kw)
         except Exception:
             pass
 
@@ -524,7 +526,7 @@ def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
     todo = key + cand[:LOCAL_DIFF_MAX_FILES]
     for n, f in enumerate(todo, 1):
         if n % 5 == 1 or n == len(todo):
-            progress(0.2 + 0.65 * n / len(todo), f"Rebuilding diffs {n}/{len(todo)}")
+            progress(0.2 + 0.65 * n / len(todo), "p_diffs", n=n, total=len(todo))
         new, old = raw_lines(sha, f["path"]), raw_lines(parent_sha, f["path"])
         if new is None or old is None:
             continue
@@ -542,7 +544,7 @@ def _paged_files(url_base: str) -> list:
     files, page = [], 0
     while page < FILES_MAX_PAGES:
         page += 1
-        progress(0.02 + 0.08 * page / FILES_MAX_PAGES, f"Listing files (page {page})")
+        progress(0.02 + 0.08 * page / FILES_MAX_PAGES, "p_files", page=page)
         data = github_get(f"{url_base}per_page={FILES_PER_PAGE}&page={page}")
         got = (data or {}).get("files") if isinstance(data, dict) else None
         if not got:
@@ -717,30 +719,6 @@ def _embed_size(embed: dict) -> int:
     return n + sum(len(f["name"]) + len(f["value"]) for f in embed.get("fields", []))
 
 
-def fit_embed(embed: dict) -> None:
-    """Shrink an embed in place until it fits Discord's limits: long field values are cut
-    first, then trailing fields are dropped."""
-    fields = embed.get("fields", [])
-    for f in fields:
-        f["value"] = f["value"][:1024] or "—"
-        f["name"] = f["name"][:256]
-    if _embed_size(embed) <= EMBED_TOTAL_MAX:
-        return
-    for cap in (700, 450, 300):
-        for f in fields:
-            if len(f["value"]) > cap:
-                f["value"] = f["value"][:cap - 1].rstrip() + "…"
-        if _embed_size(embed) <= EMBED_TOTAL_MAX:
-            break
-    dropped = 0
-    while fields and _embed_size(embed) > EMBED_TOTAL_MAX - 120:
-        fields.pop()
-        dropped += 1
-    if dropped:
-        fields.append({"name": "…", "inline": False,
-                       "value": f"{dropped} more section(s) not shown — enable \"highlights only\" to get everything as text"})
-
-
 def highlight_attachments(sha: str, entries: list, limit: int = 9) -> list:
     """Local files of the highlight images ("label|path" entries) that Discord can display."""
     paths = [e.split("|", 1)[1] for e in entries if "|" in e]
@@ -819,39 +797,27 @@ def _chunk_lines(lines: list, limit: int) -> list:
     return chunks
 
 
-def discord_highlight_messages(commit: dict, hl: list, n_images: int = 0, color: int | None = None) -> list:
-    """The highlights as a list of Discord messages, each a list of embeds that respects the limits."""
+def highlight_sections(hl: list) -> list:
+    """Highlights grouped by category: [(title, colour, [markdown text, ...])]."""
     buckets = {title: [] for _, title, _ in HL_DISCORD_GROUPS}
     other = []
     for line in hl:
         icon = line.split(" ", 1)[0]
         for icons, title, _ in HL_DISCORD_GROUPS:
             if icon in icons:
-                buckets[title].append(line)
+                buckets[title].append(highlight_text(line))
                 break
         else:
-            other.append(line)
-    sections = [(title, col, buckets[title]) for _, title, col in HL_DISCORD_GROUPS if buckets[title]]
+            other.append(highlight_text(line, icon_too=True))
+    out = [(title, col, buckets[title]) for _, title, col in HL_DISCORD_GROUPS if buckets[title]]
     if other:
-        sections.append(("⭐ Other highlights", 0x7F8C8D, other))
-    summary = " · ".join(f"{t.split(' ', 1)[0]} {len(ls)}" for t, _, ls in sections)
-    head = {
-        "title": f"⭐ Datamine highlights {commit['sha'][:8]}",
-        "url": commit["url"],
-        "description": (commit["message"][:300] + (f"\n\n{summary}" if summary else ""))[:4000],
-        "color": color if color is not None else EMBED_COLORS["normal"],
-        "footer": {"text": f"{REPO} • by {commit['author']}"},
-        "timestamp": commit["date"] or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-    if n_images:
-        head["description"] += f"\n\n🖼 {n_images} image(s) attached below."
-    embeds = [head]
-    for title, col, lines in sections:
-        chunks = _chunk_lines([highlight_text(l, title.startswith("⭐")) for l in lines], HL_EMBED_DESC_MAX)
-        for i, ch in enumerate(chunks):
-            name = f"{title} ({len(lines)})" if len(chunks) == 1 else \
-                (f"{title} ({len(lines)})" if i == 0 else f"{title} — {i + 1}/{len(chunks)}")
-            embeds.append({"title": name[:256], "description": ch, "color": col})
+        out.append(("⭐ Other highlights", 0x7F8C8D, other))
+    return out
+
+
+def discord_pack(embeds: list, max_messages: int | None = None) -> tuple[list, int]:
+    """Pack embeds into messages (<= 10 embeds and <= EMBED_TOTAL_MAX characters each). With max_messages,
+    the trailing embeds that do not fit are dropped: returns (messages, number of dropped embeds)."""
     messages, cur, size = [], [], 0
     for e in embeds:
         n = _embed_size(e)
@@ -862,7 +828,53 @@ def discord_highlight_messages(commit: dict, hl: list, n_images: int = 0, color:
         size += n
     if cur:
         messages.append(cur)
+    dropped = 0
+    if max_messages and len(messages) > max_messages:
+        dropped = sum(len(m) for m in messages[max_messages:])
+        messages = messages[:max_messages]
+    return messages, dropped
+
+
+def discord_messages(commit: dict, sections: list, title: str, description: str = "", n_images: int = 0,
+                     color: int | None = None, max_messages: int | None = None,
+                     more_hint: str = "") -> list:
+    """sections = [(title, colour, [markdown text, ...])] -> messages (lists of embeds) within Discord's limits:
+    a header embed, then one coloured embed per section (split when over 3900 characters)."""
+    counts: dict = {}
+    for t, _, ls in sections:                            # one counter per icon (many 🔬 sections -> one total)
+        counts[t.split(" ", 1)[0]] = counts.get(t.split(" ", 1)[0], 0) + len(ls)
+    summary = " · ".join(f"{icon} {n}" for icon, n in counts.items())
+    desc = description or commit["message"][:300]
+    head = {
+        "title": title,
+        "url": commit["url"],
+        "description": (desc + (f"\n\n{summary}" if summary else ""))[:3900],
+        "color": color if color is not None else EMBED_COLORS["normal"],
+        "footer": {"text": f"{REPO} • by {commit['author']}"},
+        "timestamp": commit["date"] or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+    }
+    if n_images:
+        head["description"] += f"\n\n🖼 {n_images} image(s) attached below."
+    embeds = [head]
+    for name, col, lines in sections:
+        chunks = _chunk_lines(lines, HL_EMBED_DESC_MAX)
+        for i, ch in enumerate(chunks):
+            label = f"{name} ({len(lines)})" if i == 0 else f"{name} — {i + 1}/{len(chunks)}"
+            embeds.append({"title": label[:256], "description": ch, "color": col})
+    messages, dropped = discord_pack(embeds, max_messages)
+    if dropped:
+        note = {"description": f"… {dropped} more block(s) not shown. {more_hint}".strip()[:4000], "color": 0x7F8C8D}
+        if len(messages[-1]) >= 10 or sum(_embed_size(e) for e in messages[-1]) + _embed_size(note) > EMBED_TOTAL_MAX:
+            messages[-1].pop()
+            note["description"] = f"… {dropped + 1} more block(s) not shown. {more_hint}".strip()[:4000]
+        messages[-1].append(note)
     return messages
+
+
+def discord_highlight_messages(commit: dict, hl: list, n_images: int = 0, color: int | None = None) -> list:
+    """The complete highlights as Discord messages (highlights-only mode)."""
+    return discord_messages(commit, highlight_sections(hl), f"⭐ Datamine highlights {commit['sha'][:8]}",
+                            n_images=n_images, color=color)
 
 
 def _discord_files(paths: list) -> list:
@@ -889,17 +901,13 @@ def _discord_post(payload: dict, paths: list | None = None) -> bool:
     return True
 
 
-def send_discord_highlights(commit: dict, hl: list, attachments: list, color: int | None = None) -> bool:
-    """Highlights-only mode: every highlight as text (several messages when needed), then the images."""
-    messages = discord_highlight_messages(commit, hl, len(attachments), color)
+def post_discord_messages(messages: list, attachments: list) -> bool:
+    """Post the messages in order (the images go with the last one)."""
     try:
         for i, embeds in enumerate(messages):
             last = i == len(messages) - 1
             payload = {"username": "WT Datamine Watch", "embeds": embeds}
-            if last and attachments:
-                if not _discord_post(payload, attachments):
-                    return False
-            elif not _discord_post(payload):
+            if not _discord_post(payload, attachments if last and attachments else None):
                 return False
             if not last:
                 time.sleep(0.6)                                  # stay far from the webhook rate limit
@@ -910,6 +918,11 @@ def send_discord_highlights(commit: dict, hl: list, attachments: list, color: in
     except OSError as exc:
         print(RED(f"  Could not read image for Discord: {exc}"))
         return False
+
+
+def send_discord_highlights(commit: dict, hl: list, attachments: list, color: int | None = None) -> bool:
+    """Highlights-only mode: every highlight as text (several messages when needed), then the images."""
+    return post_discord_messages(discord_highlight_messages(commit, hl, len(attachments), color), attachments)
 
 
 def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals: list,
@@ -925,57 +938,48 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
             return True
         attachments = highlight_attachments(commit["sha"], details.get("__images__") or [])
         return send_discord_highlights(commit, hl, attachments, EMBED_COLORS["big"] if big_deals else None)
-    fields = []
+    sections = []
+    hl = (details or {}).get("__highlights__") or []
+    if details and details.get("__revert__"):
+        sections.append(("↩ Revert detected", 0xE74C3C, [highlight_text("↩ " + n) for n in details["__revert__"]]))
+    if hl:
+        sections += highlight_sections(hl)
+    elif details:
+        for key, title, col in (("__br__", "📈 BR changes", 0xF39C12), ("__new__", "🆕 New vehicles", 0x57F287)):
+            if details.get(key):
+                sections.append((title, col, [f"• {l}" for l in details[key]]))
+    if not hl:
+        br_lines = collect_br_changes(shop_details)
+        if br_lines:
+            sections.append(("📈 BR changes", 0xF39C12, [f"• {l}" for l in br_lines]))
+
+    overview = []
     for category, entries in found.items():
         names_extract = EXTRACTORS.get(category)
         names = names_extract(entries) if names_extract else []
-        value = ""
+        line = f"**{category}** ({len(entries)})"
         if names:
-            value += "**" + ", ".join(names[:10]) + "**"
-            if len(names) > 10:
-                value += f" (+{len(names) - 10} more)"
-            value += "\n"
-        marks = [f"`{STATUS_MARK.get(st, '?')} {p.split('/')[-1]}`" for st, p in entries[:6]]
-        value += "\n".join(marks)
-        if len(entries) > 6:
-            value += f"\n*+{len(entries) - 6} more files*"
-        fields.append({"name": f"{category} ({len(entries)})", "value": value[:1024] or "—", "inline": False})
+            line += " — " + ", ".join(names[:12]) + (f" (+{len(names) - 12})" if len(names) > 12 else "")
+        else:
+            line += " — " + ", ".join(f"`{STATUS_MARK.get(st, '?')} {pth.split('/')[-1]}`" for st, pth in entries[:4]) \
+                + (f" (+{len(entries) - 4})" if len(entries) > 4 else "")
+        overview.append(line)
+    if overview:
+        sections.append(("📂 Changed files by category", 0x6D4AFF, overview))
 
-    # Detailed shop entries (parsed from the wpcost/shop diff), shown FIRST.
     if shop_details:
-        chunks, total_entries = [], 0
+        shop_lines = []
         for path, parsed in shop_details.items():
-            lines, total = format_shop_entries(parsed, limit=15)
-            total_entries += total
+            lines, _total = format_shop_entries(parsed, limit=40)
             if lines:
-                chunks.append(f"**{path.split('/')[-1]}**\n" + "\n".join(lines))
-        if chunks:
-            value = "\n".join(chunks)[:1024]
-            noun = "entry" if total_entries == 1 else "entries"
-            fields.insert(0, {"name": f"🛒 Shop details ({total_entries} {noun})",
-                              "value": value, "inline": False})
+                shop_lines.append(f"**{path.split('/')[-1]}**\n" + "\n".join(lines))
+        if shop_lines:
+            sections.append(("🛒 Shop details", 0xF1C40F, shop_lines))
 
-    # Battle rating changes (old -> new), shown before everything else.
-    br_lines = collect_br_changes(shop_details)
-    if br_lines:
-        value = "\n".join(br_lines[:15])
-        if len(br_lines) > 15:
-            value += f"\n*+{len(br_lines) - 15} more*"
-        fields.insert(0, {"name": f"📈 BR changes ({len(br_lines)})",
-                          "value": value[:1024], "inline": False})
-
-    if details:
-        shown = [(k, v) for k, v in details.items() if k not in SPECIAL_KEYS][:6]
-        for subj, notes in reversed(shown):
-            val = "\n".join("• " + n for n in notes[:8])
-            if len(notes) > 8:
-                val += f"\n*+{len(notes) - 8} more*"
-            fields.insert(0, {"name": f"🔬 {subj}"[:256], "value": val[:1024], "inline": False})
-        for key, title in (("__br__", "📈 BR changes (detailed)"), ("__new__", "🆕 New vehicle(s)"),
-                           ("__revert__", "↩ Revert detected"), ("__highlights__", "⭐ Highlights")):
-            if details.get(key):
-                fields.insert(0, {"name": title, "value": "\n".join(details[key])[:1024], "inline": False})
-        fields = fields[:25]
+    if details:                                          # the most detailed part comes last: it is cut first
+        for subj, notes in details.items():
+            if subj not in SPECIAL_KEYS:
+                sections.append((f"🔬 {subj}", 0x3498DB, [f"• {n}" for n in notes]))
 
     description = commit["message"][:300]
     if vehicle_names:
@@ -988,55 +992,11 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
     if n_img > len(attachments):
         description += f"\n\n🖼 +{n_img - len(attachments)} more changed image(s) (local copies in wt_pics)"
 
-    embed = {
-        "title": (f"⭐ Datamine highlights {commit['sha'][:8]}" if hl_only else f"📦 Datamine commit {commit['sha'][:8]}"),
-        "url": commit["url"],
-        "description": description[:4096],
-        "color": EMBED_COLORS["big"] if big_deals else EMBED_COLORS["normal"],
-        "fields": fields[:25],
-        "footer": {"text": f"{REPO} • by {commit['author']}"},
-        "timestamp": commit["date"] or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-    }
-    if attachments:
-        embed["image"] = {"url": f"attachment://{attachments[0].name}"}
-
-    # Discord rejects an embed above 6000 characters in total: trim what does not fit (the complete,
-    # untruncated text is what the highlights-only mode sends).
-    fit_embed(embed)
-
-    payload = {"username": "WT Datamine Watch", "embeds": [embed]}
-
-    def build_files():
-        files = []
-        for i, p in enumerate(attachments):
-            mime = "image/png" if p.suffix.lower() == ".png" else \
-                   "image/webp" if p.suffix.lower() == ".webp" else \
-                   "image/gif" if p.suffix.lower() == ".gif" else "image/jpeg"
-            files.append((f"files[{i}]", (p.name, p.read_bytes(), mime)))
-        return files
-
-    def post():
-        if attachments:
-            return requests.post(DISCORD_WEBHOOK_URL, data={"payload_json": json.dumps(payload)},
-                                 files=build_files(), timeout=HTTP_TIMEOUT)
-        return requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=HTTP_TIMEOUT)
-
-    try:
-        resp = post()
-        if resp.status_code == 429:
-            retry = resp.json().get("retry_after", 2)
-            time.sleep(float(retry))
-            resp = post()
-        if resp.status_code not in (200, 204):
-            print(RED(f"  Discord webhook failed ({resp.status_code}): {resp.text[:200]}"))
-            return False
-        return True
-    except requests.RequestException as exc:
-        print(RED(f"  Discord webhook unreachable: {exc}"))
-        return False
-    except OSError as exc:
-        print(RED(f"  Could not read image for Discord: {exc}"))
-        return False
+    messages = discord_messages(
+        commit, sections, f"📦 Datamine commit {commit['sha'][:8]}", description, len(attachments),
+        EMBED_COLORS["big"] if big_deals else None, max_messages=DISCORD_MAX_MESSAGES,
+        more_hint='Enable "highlights only" or open the commit in the app to see everything.')
+    return post_discord_messages(messages, attachments)
 
 
 # --------------------------------------------------------------------------- #
@@ -2918,7 +2878,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     out: dict[str, list] = {}
     if resolve_names:
         fill_missing_patches(files, sha, parent_sha)
-    progress(0.88, "Building the analysis")
+    progress(0.88, "p_build")
     rev = revert_note(files, sha, parent_sha) if resolve_names else []
     if rev:
         out["__revert__"] = rev

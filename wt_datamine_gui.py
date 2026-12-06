@@ -26,7 +26,7 @@ import wt_datamine_watch as wt  # noqa: E402
 import gi  # noqa: E402
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gio, GLib, GObject, Gtk  # noqa: E402
+from gi.repository import Adw, Gdk, Gio, GLib, GObject, Gtk  # noqa: E402
 try:
     from wt_datamine_tray import Tray  # noqa: E402
 except Exception:                       # the tray icon is optional
@@ -36,7 +36,11 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Complete Discord highlights, monochrome tray icon, progress bar, smarter search.</p><ul>"
+    "<p>Export highlights, same Discord layout in every mode, translated progress.</p><ul>"
+    "<li>Copy a highlight as Markdown or as an image (menu on each card)</li>"
+    "<li>Discord normal mode: one coloured embed per category, no more Markdown file</li>"
+    "<li>Progress bar labels translated</li>"
+    "<li>Complete Discord highlights, monochrome tray icon, progress bar, smarter search</li>"
     "<li>Discord &quot;highlights only&quot;: every highlight as text, one coloured embed per category, then the images (no Markdown file)</li>"
     "<li>Monochrome system-tray icon that follows the panel colours</li>"
     "<li>Progress bar while a commit is analysed</li>"
@@ -122,7 +126,7 @@ def analyze(sha: str, commit: dict | None = None, on_progress=None) -> dict | No
     """Same pipeline as the CLI: files -> categories + detailed notes.
     on_progress(fraction, text) is called from this (worker) thread."""
     wt.set_progress(on_progress)
-    wt.progress(0.0, "Fetching the commit")
+    wt.progress(0.0, "p_fetch")
     data = _quiet(wt.fetch_commit_full, sha)
     files, truncated, parent_sha = wt.commit_files(data)
     if files is None:
@@ -135,13 +139,13 @@ def analyze(sha: str, commit: dict | None = None, on_progress=None) -> dict | No
         "date": (c.get("author") or {}).get("date", ""),
         "url": data.get("html_url", ""),
     }
-    wt.progress(0.12, "Reading the shop")
+    wt.progress(0.12, "p_shop")
     shop = _quiet(wt.build_shop_details, files, parent_sha, commit["sha"])
-    wt.progress(0.18, "Classifying changes")
+    wt.progress(0.18, "p_classify")
     found = wt.normalize_categories(wt.classify_changes(files))
     details = _quiet(wt.detail_notes, files, commit["sha"], parent_sha=parent_sha)
     version_only = bool(files) and all(f["path"] == "version" for f in files)
-    wt.progress(0.96, "Finishing")
+    wt.progress(0.96, "p_finish")
     images = image_paths(files, skip={p for _, p in highlight_images(details)})
     return {
         "images": images,
@@ -187,6 +191,8 @@ STRINGS = {
         "pick_commit": "Select a commit", "empty_title": "No commit selected",
         "empty_desc": "Pick a commit from the list, or analyse one by its SHA.",
         "loading": "Analysing…", "discord": "Discord", "discord_tip": "Send this analysis to Discord",
+        "hl_copy_md": "Copy as Markdown", "hl_copy_img": "Copy as image", "hl_md_copied": "Highlight copied", "hl_img_copied": "Image copied", "hl_img_fail": "Could not create the image",
+        "p_fetch": "Fetching the commit", "p_files": "Listing files (page {page})", "p_diffs": "Rebuilding diffs {n}/{total}", "p_shop": "Reading the shop", "p_classify": "Classifying changes", "p_build": "Building the analysis", "p_finish": "Finishing",
         "discord_nohook": "Discord webhook not configured (Preferences)",
         "copy_tip": "Copy as Markdown", "open_tip": "Open on GitHub",
         "loading_list": "Loading commits…", "list_fail": "Could not list commits (API limit? export GITHUB_TOKEN).",
@@ -254,6 +260,8 @@ STRINGS = {
         "pick_commit": "Sélectionnez un commit", "empty_title": "Aucun commit sélectionné",
         "empty_desc": "Choisissez un commit dans la liste, ou analysez-en un par son SHA.",
         "loading": "Analyse en cours…", "discord": "Discord", "discord_tip": "Envoyer cette analyse sur Discord",
+        "hl_copy_md": "Copier en Markdown", "hl_copy_img": "Copier en image", "hl_md_copied": "Highlight copié", "hl_img_copied": "Image copiée", "hl_img_fail": "Impossible de créer l'image",
+        "p_fetch": "Récupération du commit", "p_files": "Liste des fichiers (page {page})", "p_diffs": "Reconstruction des diffs {n}/{total}", "p_shop": "Lecture de la boutique", "p_classify": "Classement des changements", "p_build": "Construction de l'analyse", "p_finish": "Finalisation",
         "discord_nohook": "Webhook Discord non configuré (Paramètres)",
         "copy_tip": "Copier en Markdown", "open_tip": "Ouvrir sur GitHub",
         "loading_list": "Chargement des commits…", "list_fail": "Impossible de lister les commits (limite d'API ? exportez GITHUB_TOKEN).",
@@ -330,6 +338,8 @@ STRINGS = {
         "empty_title": "Nessun commit selezionato",
         "empty_desc": "Scegli un commit dall'elenco oppure analizzane uno tramite il suo SHA.",
         "loading": "Analisi in corso…",
+        "hl_copy_md": "Copia come Markdown", "hl_copy_img": "Copia come immagine", "hl_md_copied": "Highlight copiato", "hl_img_copied": "Immagine copiata", "hl_img_fail": "Impossibile creare l'immagine",
+        "p_fetch": "Recupero del commit", "p_files": "Elenco dei file (pagina {page})", "p_diffs": "Ricostruzione dei diff {n}/{total}", "p_shop": "Lettura del negozio", "p_classify": "Classificazione delle modifiche", "p_build": "Creazione dell'analisi", "p_finish": "Completamento",
         "discord": "Discord",
         "discord_tip": "Invia questa analisi su Discord",
         "discord_nohook": "Webhook Discord non configurato (Impostazioni)",
@@ -442,6 +452,8 @@ STRINGS = {
         "empty_title": "Ningún commit seleccionado",
         "empty_desc": "Elige un commit de la lista o analiza uno por su SHA.",
         "loading": "Analizando…",
+        "hl_copy_md": "Copiar como Markdown", "hl_copy_img": "Copiar como imagen", "hl_md_copied": "Highlight copiado", "hl_img_copied": "Imagen copiada", "hl_img_fail": "No se pudo crear la imagen",
+        "p_fetch": "Obteniendo el commit", "p_files": "Lista de archivos (página {page})", "p_diffs": "Reconstruyendo diffs {n}/{total}", "p_shop": "Leyendo la tienda", "p_classify": "Clasificando cambios", "p_build": "Creando el análisis", "p_finish": "Terminando",
         "discord": "Discord",
         "discord_tip": "Enviar este análisis a Discord",
         "discord_nohook": "Webhook de Discord no configurado (Preferencias)",
@@ -554,6 +566,8 @@ STRINGS = {
         "empty_title": "Коммит не выбран",
         "empty_desc": "Выберите коммит из списка или проанализируйте любой по его SHA.",
         "loading": "Анализ…",
+        "hl_copy_md": "Копировать как Markdown", "hl_copy_img": "Копировать как изображение", "hl_md_copied": "Скопировано", "hl_img_copied": "Изображение скопировано", "hl_img_fail": "Не удалось создать изображение",
+        "p_fetch": "Получение коммита", "p_files": "Список файлов (стр. {page})", "p_diffs": "Восстановление диффов {n}/{total}", "p_shop": "Чтение магазина", "p_classify": "Классификация изменений", "p_build": "Построение анализа", "p_finish": "Завершение",
         "discord": "Discord",
         "discord_tip": "Отправить этот анализ в Discord",
         "discord_nohook": "Вебхук Discord не настроен (Настройки)",
@@ -666,6 +680,8 @@ STRINGS = {
         "empty_title": "Kein Commit ausgewählt",
         "empty_desc": "Wähle einen Commit aus der Liste oder analysiere einen per SHA.",
         "loading": "Analysiere…",
+        "hl_copy_md": "Als Markdown kopieren", "hl_copy_img": "Als Bild kopieren", "hl_md_copied": "Highlight kopiert", "hl_img_copied": "Bild kopiert", "hl_img_fail": "Bild konnte nicht erstellt werden",
+        "p_fetch": "Commit wird geladen", "p_files": "Dateiliste (Seite {page})", "p_diffs": "Diffs werden rekonstruiert {n}/{total}", "p_shop": "Shop wird gelesen", "p_classify": "Änderungen werden eingeordnet", "p_build": "Analyse wird erstellt", "p_finish": "Abschluss",
         "discord": "Discord",
         "discord_tip": "Diese Analyse an Discord senden",
         "discord_nohook": "Discord-Webhook nicht konfiguriert (Einstellungen)",
@@ -925,7 +941,29 @@ def hl_parts(line: str):
     return icon, head.strip(), [i for i in items if i]
 
 
-def hl_card(line: str) -> Gtk.Widget:
+def hl_markdown(line: str) -> str:
+    """One highlight as Markdown (title line + bullet list)."""
+    icon, head, items = hl_parts(line)
+    return f"{icon} **{head}**" + "".join(f"\n- {i}" for i in items)
+
+
+def widget_texture(w: Gtk.Widget):
+    """Render a widget (with an opaque background, so it pastes well) to a Gdk.Texture."""
+    from gi.repository import Graphene
+    width, height = w.get_width(), w.get_height()
+    paintable = Gtk.WidgetPaintable.new(w)
+    snap = Gtk.Snapshot()
+    bg = Gdk.RGBA()
+    bg.parse("#242424" if Adw.StyleManager.get_default().get_dark() else "#fafafa")
+    rect = Graphene.Rect().init(0, 0, width, height)
+    snap.append_color(bg, rect)
+    paintable.snapshot(snap, width, height)
+    node = snap.to_node()
+    return w.get_native().get_renderer().render_texture(node, rect)
+
+
+def hl_card(line: str, actions=None) -> Gtk.Widget:
+    """actions = (copy_markdown(line), copy_image(card)) callbacks: adds a small copy menu to the card."""
     icon, head, items = hl_parts(line)
     card = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=6)
     card.add_css_class("hl-card")
@@ -938,6 +976,19 @@ def hl_card(line: str) -> Gtk.Widget:
                       valign=Gtk.Align.CENTER)
     title.add_css_class("hl-head")
     top.append(title)
+    if actions:
+        pop = Gtk.Popover()
+        menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+        for key, cb, arg in (("hl_copy_md", actions[0], line), ("hl_copy_img", actions[1], card)):
+            b = Gtk.Button(label=tr(key))
+            b.add_css_class("flat")
+            b.connect("clicked", lambda _b, cb=cb, arg=arg, pop=pop: (pop.popdown(), cb(arg)))
+            menu.append(b)
+        pop.set_child(menu)
+        mb = Gtk.MenuButton(icon_name="edit-copy-symbolic", popover=pop, valign=Gtk.Align.START, tooltip_text=tr("copy_tip"))
+        mb.add_css_class("flat")
+        mb.add_css_class("circular")
+        top.append(mb)
     card.append(top)
     if items:
         lst = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=3, margin_start=40)
@@ -1361,7 +1412,7 @@ class Window(Adw.ApplicationWindow):
             return
         self._loading(sha)
         def work():
-            res = analyze(sha, commit, lambda f, t: GLib.idle_add(self._set_progress, sha, f, t))
+            res = analyze(sha, commit, lambda f, k, kw: GLib.idle_add(self._set_progress, sha, f, k, kw))
             GLib.idle_add(self._analysed, sha, res)
         threading.Thread(target=work, daemon=True).start()
 
@@ -1371,10 +1422,10 @@ class Window(Adw.ApplicationWindow):
         self.pbar.set_text(tr("loading"))
         self.stack.set_visible_child_name("loading")
 
-    def _set_progress(self, sha, frac, text):
+    def _set_progress(self, sha, frac, key, kw):
         if getattr(self, "_loading_sha", None) == sha:          # ignore other commits' background analyses
             self.pbar.set_fraction(frac)
-            self.pbar.set_text(f"{text} · {int(frac * 100)} %")
+            self.pbar.set_text(f"{tr(key, **kw) if key else tr('loading')} · {int(frac * 100)} %")
         return False
 
     def _analysed(self, sha, res):
@@ -1589,7 +1640,7 @@ class Window(Adw.ApplicationWindow):
             g = Adw.PreferencesGroup(title=tr("g_highlights"))
             box = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=10)
             for line in d["__highlights__"]:
-                card = hl_card(line)
+                card = hl_card(line, (self._copy_hl_md, self._copy_hl_img))
                 self._hl_cards.append((line, card))
                 box.append(card)
             g.add(box)
@@ -1721,6 +1772,18 @@ class Window(Adw.ApplicationWindow):
             self.get_clipboard().set(self.current["markdown"])
             self._toast(tr("md_copied"))
 
+    def _copy_hl_md(self, line: str):
+        self.get_clipboard().set(hl_markdown(line))
+        self._toast(tr("hl_md_copied"))
+
+    def _copy_hl_img(self, card: Gtk.Widget):
+        try:
+            self.get_clipboard().set_texture(widget_texture(card))
+            self._toast(tr("hl_img_copied"))
+        except Exception as e:                      # renderer unavailable, old GTK…
+            print(f"copy as image failed: {e}", file=sys.stderr)
+            self._toast(tr("hl_img_fail"))
+
     def _on_open(self, *_):
         if self.current and self.current["commit"].get("url"):
             Gtk.UriLauncher.new(self.current["commit"]["url"]).launch(self, None, None, None)
@@ -1770,7 +1833,7 @@ class Window(Adw.ApplicationWindow):
                 return
             self._loading(ref)
             def work():
-                res = analyze(ref, None, lambda f, t: GLib.idle_add(self._set_progress, ref, f, t))
+                res = analyze(ref, None, lambda f, k, kw: GLib.idle_add(self._set_progress, ref, f, k, kw))
                 GLib.idle_add(self._analysed_manual, res)
             threading.Thread(target=work, daemon=True).start()
         dlg.connect("response", done)

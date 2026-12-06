@@ -1,0 +1,24 @@
+name: Tests
+
+# Unit tests of the analysis engine (no network, no GTK needed). Also called by the release workflow:
+# a release is only created when they pass.
+on:
+  push:
+    branches: [main]
+    paths: ["*.py", "tests/**", "CHANGELOG.md", ".github/workflows/*.yml"]
+  pull_request:
+  workflow_call:
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r requirements.txt
+      - name: Syntax check (engine, GUI, tray)
+        run: python -m py_compile wt_datamine_watch.py wt_datamine_gui.py wt_datamine_tray.py
+      - name: Unit tests
+        run: python -m unittest discover -s tests -v
