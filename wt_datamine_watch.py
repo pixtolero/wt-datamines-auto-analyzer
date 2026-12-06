@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.4.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.4.1"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -854,7 +854,7 @@ def discord_messages(commit: dict, sections: list, title: str, description: str 
         "timestamp": commit["date"] or datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
     }
     if n_images:
-        head["description"] += f"\n\n🖼 {n_images} image(s) attached below."
+        head["description"] += f"\n\n🖼 {n_images} image(s) in the last message."
     embeds = [head]
     for name, col, lines in sections:
         chunks = _chunk_lines(lines, HL_EMBED_DESC_MAX)
@@ -902,15 +902,16 @@ def _discord_post(payload: dict, paths: list | None = None) -> bool:
 
 
 def post_discord_messages(messages: list, attachments: list) -> bool:
-    """Post the messages in order (the images go with the last one)."""
+    """Post the embed messages in order, then the images in a message of their own: Discord always draws
+    attachments above the embeds of the same message, so this keeps the images after the text."""
     try:
         for i, embeds in enumerate(messages):
-            last = i == len(messages) - 1
-            payload = {"username": "WT Datamine Watch", "embeds": embeds}
-            if not _discord_post(payload, attachments if last and attachments else None):
+            if not _discord_post({"username": "WT Datamine Watch", "embeds": embeds}):
                 return False
-            if not last:
+            if i < len(messages) - 1 or attachments:
                 time.sleep(0.6)                                  # stay far from the webhook rate limit
+        if attachments:
+            return _discord_post({"username": "WT Datamine Watch", "content": "🖼 **Images**"}, attachments)
         return True
     except requests.RequestException as exc:
         print(RED(f"  Discord webhook unreachable: {exc}"))

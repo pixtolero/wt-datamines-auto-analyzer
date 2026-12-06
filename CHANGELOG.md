@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.4.1] - 2026-12-06
+
+### Changed
+- Discord: the images are sent in a message of their own **after** the embeds (Discord always draws attachments above the embeds of the same message).
+
 ## [1.4.0] - 2026-12-06
 
 ### Added

@@ -64,7 +64,7 @@ class DiscordLimits(unittest.TestCase):
 
     def check_limits(self, payloads):
         for p in payloads:
-            embeds = p["embeds"]
+            embeds = p.get("embeds", [])
             self.assertLessEqual(len(embeds), 10)
             self.assertLessEqual(sum(wt._embed_size(e) for e in embeds), 6000)
             for e in embeds:
@@ -90,14 +90,16 @@ class DiscordLimits(unittest.TestCase):
         self.assertTrue(ok)
         payloads = [p for p, _ in self.hook.sent]
         self.check_limits(payloads)
-        text = "\n".join(e.get("description", "") for p in payloads for e in p["embeds"])
+        text = "\n".join(e.get("description", "") for p in payloads for e in p.get("embeds", []))
         for i in range(120):                                       # nothing is dropped
             self.assertIn(f"**Ship{i} [USA]**", text)
         self.assertIn("MiG-29", text)
         self.assertIn("line 499", text)
-        self.assertEqual(len(self.hook.sent[-1][1]), 9)            # images: last message, max 9, png only
-        self.assertTrue(all(not files for _, files in self.hook.sent[:-1]))
-        self.assertTrue(all(n.endswith(".png") for n in self.hook.sent[-1][1]))
+        last_payload, last_files = self.hook.sent[-1]               # images: a message of their own, after the embeds
+        self.assertEqual(len(last_files), 9)                        # max 9, png only
+        self.assertFalse(last_payload.get("embeds"))
+        self.assertTrue(all(n.endswith(".png") for n in last_files))
+        self.assertTrue(all(not files and p.get("embeds") for p, files in self.hook.sent[:-1]))
 
     def test_highlights_only_without_highlight_sends_nothing(self):
         wt.DISCORD_HIGHLIGHTS_ONLY = True
