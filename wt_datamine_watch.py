@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.4.1"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -281,17 +281,67 @@ def github_link(text: str, url: str) -> str:
 # GitHub API helpers                                                          #
 # --------------------------------------------------------------------------- #
 
+NET_RETRIES = 3                      # extra attempts after a transient failure
+NET_BACKOFF = 1.5                    # seconds, doubled after each attempt
+LAST_NET_ERROR = None                # (translation key, kwargs) of the last network problem, None when fine
+
+
+def set_net_error(key: str | None, **kw) -> None:
+    """Remember the last network problem for the GUI (keys: net_offline, net_timeout, net_rate_limit,
+    net_auth, net_webhook); set_net_error(None) clears it."""
+    global LAST_NET_ERROR
+    LAST_NET_ERROR = (key, kw) if key else None
+
+
+def http_get(url: str, **kw):
+    """requests.get with retries: connection errors, timeouts, HTTP 429 and 5xx are retried with a growing
+    delay (Retry-After is honoured). Returns the last response, or raises the last connection error."""
+    delay, last_exc, resp = NET_BACKOFF, None, None
+    for attempt in range(NET_RETRIES + 1):
+        try:
+            resp, last_exc = requests.get(url, **kw), None
+            if resp.status_code != 429 and resp.status_code < 500:
+                return resp
+            try:
+                delay = min(float(resp.headers.get("Retry-After", delay)), 30)
+            except (TypeError, ValueError):
+                pass
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            last_exc = exc
+        if attempt < NET_RETRIES:
+            time.sleep(delay)
+            delay *= 2
+    if last_exc is not None:
+        raise last_exc
+    return resp
+
+
 def github_get(url: str):
-    """Returns parsed JSON, or None on ANY failure (incl. rate limit)."""
+    """Returns parsed JSON, or None on ANY failure (incl. rate limit). Transient failures are retried; the
+    reason of a final failure is kept in LAST_NET_ERROR."""
     try:
-        resp = requests.get(url, headers=HEADERS, timeout=HTTP_TIMEOUT)
+        resp = http_get(url, headers=HEADERS, timeout=HTTP_TIMEOUT)
         if resp.status_code == 403 and resp.headers.get("X-RateLimit-Remaining") == "0":
             reset = int(resp.headers.get("X-RateLimit-Reset", "0"))
             wait = max(reset - int(time.time()), 60)
+            set_net_error("net_rate_limit", minutes=wait // 60 + 1)
             print(RED(f"  GitHub rate limit hit, resets in {wait}s (export GITHUB_TOKEN to raise limits)."))
             return None
+        if resp.status_code == 401:
+            set_net_error("net_auth")
+            print(RED("  GitHub refused the token (401): check GITHUB_TOKEN."))
+            return None
         resp.raise_for_status()
+        set_net_error(None)
         return resp.json()
+    except requests.Timeout as exc:
+        set_net_error("net_timeout")
+        print(RED(f"  GitHub request timed out ({url}): {exc}"))
+        return None
+    except requests.ConnectionError as exc:
+        set_net_error("net_offline")
+        print(RED(f"  No connection to GitHub ({url}): {exc}"))
+        return None
     except requests.RequestException as exc:
         print(RED(f"  GitHub request failed ({url}): {exc}"))
         return None
@@ -631,7 +681,7 @@ def fetch_raw_json(ref: str, path: str):
     """Download a repo file at a given commit/ref and parse it as JSON (None on failure)."""
     url = f"https://raw.githubusercontent.com/{REPO}/{ref}/{path}"
     try:
-        resp = requests.get(url, headers=HEADERS, timeout=RAW_TIMEOUT)
+        resp = http_get(url, headers=HEADERS, timeout=RAW_TIMEOUT)
         resp.raise_for_status()
         return resp.json()
     except (requests.RequestException, ValueError) as exc:
@@ -658,7 +708,7 @@ def download_images(commit_sha: str, paths: list) -> tuple[int, int]:
             ok += 1
             continue
         try:
-            resp = requests.get(f"{RAW_BASE}/{path}", headers=HEADERS, timeout=HTTP_TIMEOUT)
+            resp = http_get(f"{RAW_BASE}/{path}", headers=HEADERS, timeout=HTTP_TIMEOUT)
             resp.raise_for_status()
             dest.write_bytes(resp.content)
             ok += 1
@@ -871,9 +921,10 @@ def discord_messages(commit: dict, sections: list, title: str, description: str 
     return messages
 
 
-def discord_highlight_messages(commit: dict, hl: list, n_images: int = 0, color: int | None = None) -> list:
+def discord_highlight_messages(commit: dict, hl: list, n_images: int = 0, color: int | None = None,
+                               title: str | None = None) -> list:
     """The complete highlights as Discord messages (highlights-only mode)."""
-    return discord_messages(commit, highlight_sections(hl), f"⭐ Datamine highlights {commit['sha'][:8]}",
+    return discord_messages(commit, highlight_sections(hl), title or f"⭐ Datamine highlights {commit['sha'][:8]}",
                             n_images=n_images, color=color)
 
 
@@ -885,18 +936,42 @@ def _discord_files(paths: list) -> list:
     return files
 
 
+DISCORD_ERRORS = {400: "rejected the message (too big or malformed)", 401: "refused the webhook token",
+                  404: "webhook not found: it was deleted or the URL is wrong", 413: "refused the files (too big)"}
+
+
 def _discord_post(payload: dict, paths: list | None = None) -> bool:
     def once():
         if paths:
             return requests.post(DISCORD_WEBHOOK_URL, data={"payload_json": json.dumps(payload)},
                                  files=_discord_files(paths), timeout=HTTP_TIMEOUT)
         return requests.post(DISCORD_WEBHOOK_URL, json=payload, timeout=HTTP_TIMEOUT)
-    resp = once()
-    if resp.status_code == 429:
-        time.sleep(float(resp.json().get("retry_after", 2)))
-        resp = once()
+    delay = NET_BACKOFF
+    for attempt in range(NET_RETRIES + 1):
+        try:
+            resp = once()
+        except (requests.ConnectionError, requests.Timeout) as exc:
+            if attempt == NET_RETRIES:
+                set_net_error("net_offline")
+                print(RED(f"  Discord unreachable after {NET_RETRIES + 1} attempts: {exc}"))
+                return False
+            time.sleep(delay)
+            delay *= 2
+            continue
+        if resp.status_code == 429 or resp.status_code >= 500:     # rate limited / Discord hiccup: wait, retry
+            if attempt < NET_RETRIES:
+                try:
+                    wait = float(resp.json().get("retry_after", delay)) if resp.status_code == 429 else delay
+                except ValueError:
+                    wait = delay
+                time.sleep(min(wait, 30))
+                delay *= 2
+                continue
+        break
     if resp.status_code not in (200, 204):
-        print(RED(f"  Discord webhook failed ({resp.status_code}): {resp.text[:200]}"))
+        reason = DISCORD_ERRORS.get(resp.status_code, "failed")
+        set_net_error("net_webhook", code=resp.status_code)
+        print(RED(f"  Discord {reason} ({resp.status_code}): {resp.text[:200]}"))
         return False
     return True
 
@@ -919,6 +994,48 @@ def post_discord_messages(messages: list, attachments: list) -> bool:
     except OSError as exc:
         print(RED(f"  Could not read image for Discord: {exc}"))
         return False
+
+
+SAMPLE_HIGHLIGHTS = [
+    "🚂 Unusual vehicles (aero / rail-car type chassis): example_aero_chassis",
+    "🆕 Example Fighter [USA]: tier VIII, BR 12.0, premium: 9980 GE, release 2026-12-15",
+    "🆕 Example Tank [GER]: tier VI, BR 6.7",
+    "🛒 Pre-order: Example Pack: Example Fighter [USA]",
+    "📈 Example Fighter: Air AB 11.7 → 12.0; Air RB 11.7 → 12.0; Air SB 11.3 → 11.7",
+    "🪖 New infantry: example_rifle [USA]: tier VI, BR 10.0",
+    "🔊 Sound changes: example_engine_sound",
+    "🎉 Example event: double rewards",
+]
+
+
+def _sample_png(w: int = 240, h: int = 120) -> bytes:
+    """A small gradient PNG, built without any imaging library."""
+    import struct
+    import zlib
+    rows = b"".join(b"\x00" + b"".join(bytes((40 + 200 * x // w, 90 + 100 * y // h, 220 - 150 * x // w))
+                                       for x in range(w)) for y in range(h))
+
+    def chunk(tag: bytes, data: bytes) -> bytes:
+        return struct.pack(">I", len(data)) + tag + data + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF)
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", w, h, 8, 2, 0, 0, 0))
+            + chunk(b"IDAT", zlib.compress(rows)) + chunk(b"IEND", b""))
+
+
+def send_discord_test() -> bool:
+    """Post a sample message (every category + one image) to check the webhook and the layout."""
+    if not DISCORD_WEBHOOK_URL:
+        print(YELLOW("Discord: no webhook configured."))
+        return False
+    commit = {"sha": "0" * 40, "message": f"Test message from WT Datamine Watch {__version__}",
+              "url": f"https://github.com/{REPO}", "author": "WT Datamine Watch",
+              "date": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    with tempfile.TemporaryDirectory() as tmp:
+        png = Path(tmp) / "sample.png"
+        png.write_bytes(_sample_png())
+        messages = discord_highlight_messages(commit, SAMPLE_HIGHLIGHTS, 1, title="🧪 Test message")
+        ok = post_discord_messages(messages, [png])
+    print(GREEN("Discord: test message sent.") if ok else RED("Discord: the test message failed."))
+    return ok
 
 
 def send_discord_highlights(commit: dict, hl: list, attachments: list, color: int | None = None) -> bool:
@@ -3339,7 +3456,7 @@ def raw_lines(ref: str, path: str):
     if key not in _RAW_LINES:
         url = f"https://raw.githubusercontent.com/{REPO}/{ref}/{path}"
         try:
-            resp = requests.get(url, headers=HEADERS, timeout=RAW_TIMEOUT)
+            resp = http_get(url, headers=HEADERS, timeout=RAW_TIMEOUT)
             resp.raise_for_status()
             _RAW_LINES[key] = resp.text.split("\n")
         except requests.RequestException as exc:
@@ -3877,6 +3994,8 @@ def main() -> None:
     parser.add_argument("--dump", action="store_true",
                         help="with --commit: also save the raw commit JSON in DATAMINE_DUMP_DIR")
     parser.add_argument("--discord", action="store_true", help="with --commit: also post to Discord")
+    parser.add_argument("--test-discord", action="store_true",
+                        help="post a sample message (all categories + an image) to the webhook, then exit")
     parser.add_argument("--forget-ledger", action="store_true",
                         help="clear the dedup ledger (next run re-sends everything it sees)")
     args = parser.parse_args()
@@ -3906,6 +4025,9 @@ def main() -> None:
     else:
         print(YELLOW("No GITHUB_TOKEN set — anonymous limit is 60 req/h; a backlog run can burn it. "
                      "Strongly recommended: export GITHUB_TOKEN=ghp_xxx"))
+
+    if args.test_discord:
+        sys.exit(0 if send_discord_test() else 1)
 
     if args.commit:
         sys.exit(analyze_commit(args.commit, dump=args.dump, discord_enabled=args.discord,

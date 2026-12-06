@@ -119,17 +119,104 @@ class DiscordLimits(unittest.TestCase):
         first_titles = [e.get("title", "") for e in self.hook.sent[0][0]["embeds"]]
         self.assertTrue(any(t.startswith("🆕") for t in first_titles))   # highlights come first
 
+    def test_sample_message_covers_every_category_and_sends_one_image(self):
+        self.assertFalse(wt.send_discord_test() if not wt.DISCORD_WEBHOOK_URL else False)
+        wt.DISCORD_WEBHOOK_URL = "https://discord.com/api/webhooks/1/x"
+        self.assertTrue(wt.send_discord_test())
+        payloads = [p for p, _ in self.hook.sent]
+        self.check_limits(payloads)
+        titles = " ".join(e.get("title", "") for p in payloads for e in p.get("embeds", []))
+        for icon in ("🆕", "📈", "🛒", "🚂", "🪖", "🎉", "🔊"):
+            self.assertIn(icon, titles)
+        files = self.hook.sent[-1][1]
+        self.assertEqual(files, ["sample.png"])
+
+    def test_sample_png_is_valid(self):
+        png = wt._sample_png(8, 4)
+        self.assertTrue(png.startswith(b"\x89PNG\r\n\x1a\n") and png.endswith(b"IEND\xaeB`\x82"))
+
     def test_header_summary_is_compact(self):
         sections = [(f"🔬 s{i}", 1, ["x"]) for i in range(500)]
         msgs = wt.discord_messages(COMMIT, sections, "t")
         self.assertLess(len(msgs[0][0]["description"]), 200)
 
 
+class Network(unittest.TestCase):
+    class Resp:
+        def __init__(self, code=200, headers=None, body=None):
+            self.status_code, self.headers, self._body, self.text = code, headers or {}, body, ""
+
+        def json(self):
+            return self._body
+
+        def raise_for_status(self):
+            if self.status_code >= 400:
+                raise wt.requests.HTTPError(str(self.status_code))
+
+    def script(self, responses):
+        it = iter(responses)
+        calls = []
+
+        def fake(url, **kw):
+            calls.append(url)
+            r = next(it)
+            if isinstance(r, Exception):
+                raise r
+            return r
+        wt.requests.get = fake
+        return calls
+
+    def test_transient_errors_are_retried(self):
+        calls = self.script([wt.requests.ConnectionError("x"), self.Resp(503), self.Resp(200, body=[1])])
+        self.assertEqual(wt.github_get("https://api"), [1])
+        self.assertEqual(len(calls), 3)
+        self.assertIsNone(wt.LAST_NET_ERROR)
+
+    def test_offline_gives_up_with_a_clear_reason(self):
+        calls = self.script([wt.requests.ConnectionError("x")] * (wt.NET_RETRIES + 1))
+        self.assertIsNone(wt.github_get("https://api"))
+        self.assertEqual(len(calls), wt.NET_RETRIES + 1)
+        self.assertEqual(wt.LAST_NET_ERROR[0], "net_offline")
+
+    def test_rate_limit_is_not_retried_and_reports_minutes(self):
+        calls = self.script([self.Resp(403, {"X-RateLimit-Remaining": "0", "X-RateLimit-Reset": "0"})])
+        self.assertIsNone(wt.github_get("https://api"))
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(wt.LAST_NET_ERROR[0], "net_rate_limit")
+        self.assertGreaterEqual(wt.LAST_NET_ERROR[1]["minutes"], 1)
+
+    def test_bad_token(self):
+        self.script([self.Resp(401)])
+        self.assertIsNone(wt.github_get("https://api"))
+        self.assertEqual(wt.LAST_NET_ERROR[0], "net_auth")
+
+    def test_discord_retries_429_then_reports_a_deleted_webhook(self):
+        hook = FakeWebhook(wt)
+        codes = iter([429, 204])
+
+        class R:
+            text = ""
+
+            def __init__(self, code):
+                self.status_code = code
+
+            def json(self):
+                return {"retry_after": 0.1}
+        wt.requests.post = lambda *a, **k: R(next(codes))
+        self.assertTrue(wt._discord_post({"content": "x"}))
+        wt.requests.post = lambda *a, **k: R(404)
+        self.assertFalse(wt._discord_post({"content": "x"}))
+        self.assertEqual(wt.LAST_NET_ERROR, ("net_webhook", {"code": 404}))
+        del hook
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()
         keys = ["p_fetch", "p_files", "p_diffs", "p_shop", "p_classify", "p_build", "p_finish",
-                "hl_copy_md", "hl_copy_img", "hl_md_copied", "hl_img_copied", "hl_img_fail"]
+                "hl_copy_md", "hl_copy_img", "hl_export", "hl_all_md", "hl_all_img", "hl_all_md_copied", "hl_md_copied", "hl_img_copied", "hl_img_fail",
+                "net_offline", "net_timeout", "net_rate_limit", "net_auth", "net_webhook",
+                "prefs_test", "prefs_test_sub", "prefs_test_btn", "test_ok", "test_fail", "test_nohook"]
         for lang, table in strings.items():
             for k in keys:
                 self.assertIn(k, table, f"{lang} lacks {k}")

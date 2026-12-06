@@ -2,6 +2,13 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.0] - 2026-12-06
+
+### Added
+- **Send a test message** to the Discord webhook (Preferences → Discord webhook → *Send a test message*, or `--test-discord`): a sample with every category and an image, to check the webhook and the layout.
+- **Export all the highlights** at once: *Export* menu on the highlights group, *Copy all as Markdown* or *Copy all as one image* (a sheet of the visible cards, several columns when there are many).
+- **Network errors**: transient failures (no connection, timeouts, HTTP 429 and 5xx) are retried with a growing delay on GitHub and Discord; the reason of a final failure is explained (no connection, timeout, GitHub rate limit with the minutes left, refused token, deleted or invalid webhook) in the status bar and the toasts, in the six languages.
+
 ## [1.4.1] - 2026-12-06
 
 ### Changed

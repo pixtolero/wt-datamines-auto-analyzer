@@ -173,6 +173,10 @@ Versions follow [Semantic Versioning](https://semver.org/) and are tagged on Git
 
 MIT, see [LICENSE](LICENSE).
 
+## Checking the Discord webhook
+
+`python3 wt_datamine_watch.py --test-discord` (or *Preferences → Discord webhook → Send a test message*) posts a sample with every category and an image. Network failures are retried a few times; if it still fails, the reason is shown (no connection, rate limit, refused token, deleted webhook).
+
 ## Tests
 
 ```

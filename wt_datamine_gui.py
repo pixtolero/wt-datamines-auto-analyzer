@@ -36,7 +36,11 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Export highlights, same Discord layout in every mode, translated progress.</p><ul>"
+    "<p>Discord test message, export of all the highlights, clearer network errors.</p><ul>"
+    "<li>Preferences: send a test message to the Discord webhook</li>"
+    "<li>Export all the highlights as Markdown or as one image</li>"
+    "<li>Retries on network failures and clear error messages</li>"
+    "<li>Export highlights, same Discord layout in every mode, translated progress</li>"
     "<li>Copy a highlight as Markdown or as an image (menu on each card)</li>"
     "<li>Discord normal mode: one coloured embed per category, no more Markdown file</li>"
     "<li>Progress bar labels translated</li>"
@@ -122,6 +126,12 @@ def fetch_versions() -> dict:
     return out
 
 
+def net_error_text() -> str:
+    """Human text of the engine's last network problem ("" when everything is fine)."""
+    err = wt.LAST_NET_ERROR
+    return tr(err[0], **err[1]) if err else ""
+
+
 def analyze(sha: str, commit: dict | None = None, on_progress=None) -> dict | None:
     """Same pipeline as the CLI: files -> categories + detailed notes.
     on_progress(fraction, text) is called from this (worker) thread."""
@@ -191,6 +201,9 @@ STRINGS = {
         "pick_commit": "Select a commit", "empty_title": "No commit selected",
         "empty_desc": "Pick a commit from the list, or analyse one by its SHA.",
         "loading": "Analysing…", "discord": "Discord", "discord_tip": "Send this analysis to Discord",
+        "hl_export": "Export", "hl_all_md": "Copy all as Markdown", "hl_all_img": "Copy all as one image", "hl_all_md_copied": "Highlights copied",
+        "prefs_test": "Send a test message", "prefs_test_sub": "Posts a sample (all categories and an image) to check the webhook and the layout", "prefs_test_btn": "Send", "test_ok": "Test message sent to Discord", "test_fail": "The test message failed", "test_nohook": "Configure the webhook first",
+        "net_offline": "No connection to GitHub", "net_timeout": "GitHub is not answering (timeout)", "net_rate_limit": "GitHub rate limit reached, retry in about {minutes} min (set GITHUB_TOKEN to raise it)", "net_auth": "GitHub refused the token: check GITHUB_TOKEN", "net_webhook": "Discord webhook error ({code}): check the URL in Preferences",
         "hl_copy_md": "Copy as Markdown", "hl_copy_img": "Copy as image", "hl_md_copied": "Highlight copied", "hl_img_copied": "Image copied", "hl_img_fail": "Could not create the image",
         "p_fetch": "Fetching the commit", "p_files": "Listing files (page {page})", "p_diffs": "Rebuilding diffs {n}/{total}", "p_shop": "Reading the shop", "p_classify": "Classifying changes", "p_build": "Building the analysis", "p_finish": "Finishing",
         "discord_nohook": "Discord webhook not configured (Preferences)",
@@ -260,6 +273,9 @@ STRINGS = {
         "pick_commit": "Sélectionnez un commit", "empty_title": "Aucun commit sélectionné",
         "empty_desc": "Choisissez un commit dans la liste, ou analysez-en un par son SHA.",
         "loading": "Analyse en cours…", "discord": "Discord", "discord_tip": "Envoyer cette analyse sur Discord",
+        "hl_export": "Exporter", "hl_all_md": "Tout copier en Markdown", "hl_all_img": "Tout copier en une image", "hl_all_md_copied": "Highlights copiés",
+        "prefs_test": "Envoyer un message de test", "prefs_test_sub": "Publie un exemple (toutes les catégories et une image) pour vérifier le webhook et la mise en page", "prefs_test_btn": "Envoyer", "test_ok": "Message de test envoyé sur Discord", "test_fail": "Le message de test a échoué", "test_nohook": "Configure d'abord le webhook",
+        "net_offline": "Pas de connexion à GitHub", "net_timeout": "GitHub ne répond pas (délai dépassé)", "net_rate_limit": "Limite de requêtes GitHub atteinte, réessai dans environ {minutes} min (définis GITHUB_TOKEN pour l'augmenter)", "net_auth": "GitHub a refusé le jeton : vérifie GITHUB_TOKEN", "net_webhook": "Erreur du webhook Discord ({code}) : vérifie l'URL dans les Préférences",
         "hl_copy_md": "Copier en Markdown", "hl_copy_img": "Copier en image", "hl_md_copied": "Highlight copié", "hl_img_copied": "Image copiée", "hl_img_fail": "Impossible de créer l'image",
         "p_fetch": "Récupération du commit", "p_files": "Liste des fichiers (page {page})", "p_diffs": "Reconstruction des diffs {n}/{total}", "p_shop": "Lecture de la boutique", "p_classify": "Classement des changements", "p_build": "Construction de l'analyse", "p_finish": "Finalisation",
         "discord_nohook": "Webhook Discord non configuré (Paramètres)",
@@ -338,6 +354,9 @@ STRINGS = {
         "empty_title": "Nessun commit selezionato",
         "empty_desc": "Scegli un commit dall'elenco oppure analizzane uno tramite il suo SHA.",
         "loading": "Analisi in corso…",
+        "hl_export": "Esporta", "hl_all_md": "Copia tutto come Markdown", "hl_all_img": "Copia tutto come un'immagine", "hl_all_md_copied": "Highlight copiati",
+        "prefs_test": "Invia un messaggio di prova", "prefs_test_sub": "Pubblica un esempio (tutte le categorie e un'immagine) per verificare il webhook e il layout", "prefs_test_btn": "Invia", "test_ok": "Messaggio di prova inviato su Discord", "test_fail": "Il messaggio di prova non è riuscito", "test_nohook": "Configura prima il webhook",
+        "net_offline": "Nessuna connessione a GitHub", "net_timeout": "GitHub non risponde (timeout)", "net_rate_limit": "Limite di richieste GitHub raggiunto, riprova tra circa {minutes} min (imposta GITHUB_TOKEN per aumentarlo)", "net_auth": "GitHub ha rifiutato il token: controlla GITHUB_TOKEN", "net_webhook": "Errore del webhook Discord ({code}): controlla l'URL nelle Preferenze",
         "hl_copy_md": "Copia come Markdown", "hl_copy_img": "Copia come immagine", "hl_md_copied": "Highlight copiato", "hl_img_copied": "Immagine copiata", "hl_img_fail": "Impossibile creare l'immagine",
         "p_fetch": "Recupero del commit", "p_files": "Elenco dei file (pagina {page})", "p_diffs": "Ricostruzione dei diff {n}/{total}", "p_shop": "Lettura del negozio", "p_classify": "Classificazione delle modifiche", "p_build": "Creazione dell'analisi", "p_finish": "Completamento",
         "discord": "Discord",
@@ -452,6 +471,9 @@ STRINGS = {
         "empty_title": "Ningún commit seleccionado",
         "empty_desc": "Elige un commit de la lista o analiza uno por su SHA.",
         "loading": "Analizando…",
+        "hl_export": "Exportar", "hl_all_md": "Copiar todo como Markdown", "hl_all_img": "Copiar todo como una imagen", "hl_all_md_copied": "Highlights copiados",
+        "prefs_test": "Enviar un mensaje de prueba", "prefs_test_sub": "Publica un ejemplo (todas las categorías y una imagen) para comprobar el webhook y el diseño", "prefs_test_btn": "Enviar", "test_ok": "Mensaje de prueba enviado a Discord", "test_fail": "El mensaje de prueba falló", "test_nohook": "Configura primero el webhook",
+        "net_offline": "Sin conexión con GitHub", "net_timeout": "GitHub no responde (tiempo agotado)", "net_rate_limit": "Límite de solicitudes de GitHub alcanzado, reintenta en unos {minutes} min (define GITHUB_TOKEN para ampliarlo)", "net_auth": "GitHub rechazó el token: revisa GITHUB_TOKEN", "net_webhook": "Error del webhook de Discord ({code}): revisa la URL en Preferencias",
         "hl_copy_md": "Copiar como Markdown", "hl_copy_img": "Copiar como imagen", "hl_md_copied": "Highlight copiado", "hl_img_copied": "Imagen copiada", "hl_img_fail": "No se pudo crear la imagen",
         "p_fetch": "Obteniendo el commit", "p_files": "Lista de archivos (página {page})", "p_diffs": "Reconstruyendo diffs {n}/{total}", "p_shop": "Leyendo la tienda", "p_classify": "Clasificando cambios", "p_build": "Creando el análisis", "p_finish": "Terminando",
         "discord": "Discord",
@@ -566,6 +588,9 @@ STRINGS = {
         "empty_title": "Коммит не выбран",
         "empty_desc": "Выберите коммит из списка или проанализируйте любой по его SHA.",
         "loading": "Анализ…",
+        "hl_export": "Экспорт", "hl_all_md": "Копировать всё как Markdown", "hl_all_img": "Копировать всё одним изображением", "hl_all_md_copied": "Скопировано",
+        "prefs_test": "Отправить тестовое сообщение", "prefs_test_sub": "Публикует пример (все категории и изображение), чтобы проверить вебхук и оформление", "prefs_test_btn": "Отправить", "test_ok": "Тестовое сообщение отправлено в Discord", "test_fail": "Не удалось отправить тестовое сообщение", "test_nohook": "Сначала настройте вебхук",
+        "net_offline": "Нет соединения с GitHub", "net_timeout": "GitHub не отвечает (тайм-аут)", "net_rate_limit": "Достигнут лимит запросов GitHub, повтор через ~{minutes} мин (задайте GITHUB_TOKEN, чтобы увеличить)", "net_auth": "GitHub отклонил токен: проверьте GITHUB_TOKEN", "net_webhook": "Ошибка вебхука Discord ({code}): проверьте URL в настройках",
         "hl_copy_md": "Копировать как Markdown", "hl_copy_img": "Копировать как изображение", "hl_md_copied": "Скопировано", "hl_img_copied": "Изображение скопировано", "hl_img_fail": "Не удалось создать изображение",
         "p_fetch": "Получение коммита", "p_files": "Список файлов (стр. {page})", "p_diffs": "Восстановление диффов {n}/{total}", "p_shop": "Чтение магазина", "p_classify": "Классификация изменений", "p_build": "Построение анализа", "p_finish": "Завершение",
         "discord": "Discord",
@@ -680,6 +705,9 @@ STRINGS = {
         "empty_title": "Kein Commit ausgewählt",
         "empty_desc": "Wähle einen Commit aus der Liste oder analysiere einen per SHA.",
         "loading": "Analysiere…",
+        "hl_export": "Exportieren", "hl_all_md": "Alles als Markdown kopieren", "hl_all_img": "Alles als ein Bild kopieren", "hl_all_md_copied": "Highlights kopiert",
+        "prefs_test": "Testnachricht senden", "prefs_test_sub": "Sendet ein Beispiel (alle Kategorien und ein Bild), um Webhook und Layout zu prüfen", "prefs_test_btn": "Senden", "test_ok": "Testnachricht an Discord gesendet", "test_fail": "Die Testnachricht ist fehlgeschlagen", "test_nohook": "Zuerst den Webhook einrichten",
+        "net_offline": "Keine Verbindung zu GitHub", "net_timeout": "GitHub antwortet nicht (Zeitüberschreitung)", "net_rate_limit": "GitHub-Anfragelimit erreicht, erneuter Versuch in etwa {minutes} Min. (GITHUB_TOKEN setzen, um es zu erhöhen)", "net_auth": "GitHub hat das Token abgelehnt: GITHUB_TOKEN prüfen", "net_webhook": "Discord-Webhook-Fehler ({code}): URL in den Einstellungen prüfen",
         "hl_copy_md": "Als Markdown kopieren", "hl_copy_img": "Als Bild kopieren", "hl_md_copied": "Highlight kopiert", "hl_img_copied": "Bild kopiert", "hl_img_fail": "Bild konnte nicht erstellt werden",
         "p_fetch": "Commit wird geladen", "p_files": "Dateiliste (Seite {page})", "p_diffs": "Diffs werden rekonstruiert {n}/{total}", "p_shop": "Shop wird gelesen", "p_classify": "Änderungen werden eingeordnet", "p_build": "Analyse wird erstellt", "p_finish": "Abschluss",
         "discord": "Discord",
@@ -960,6 +988,32 @@ def widget_texture(w: Gtk.Widget):
     paintable.snapshot(snap, width, height)
     node = snap.to_node()
     return w.get_native().get_renderer().render_texture(node, rect)
+
+
+def cards_sheet_texture(cards: list):
+    """All the given cards on one image (several columns when there are many), on an opaque background."""
+    from gi.repository import Graphene
+    n, gap = len(cards), 12
+    cols = 1 if n <= 8 else 2 if n <= 24 else 3 if n <= 80 else 4
+    sizes = [(c.get_width(), c.get_height()) for c in cards]
+    cw = max(w for w, _ in sizes)
+    col_h, place = [0] * cols, []
+    for c, (w, h) in zip(cards, sizes):
+        i = col_h.index(min(col_h))
+        place.append((c, i, col_h[i], w, h))
+        col_h[i] += h + gap
+    width, height = cols * cw + (cols + 1) * gap, max(col_h) + gap
+    snap = Gtk.Snapshot()
+    bg = Gdk.RGBA()
+    bg.parse("#242424" if Adw.StyleManager.get_default().get_dark() else "#fafafa")
+    rect = Graphene.Rect().init(0, 0, width, height)
+    snap.append_color(bg, rect)
+    for c, i, y, w, h in place:
+        snap.save()
+        snap.translate(Graphene.Point().init(gap + i * (cw + gap), gap + y))
+        Gtk.WidgetPaintable.new(c).snapshot(snap, w, h)
+        snap.restore()
+    return cards[0].get_native().get_renderer().render_texture(snap.to_node(), rect)
 
 
 def hl_card(line: str, actions=None) -> Gtk.Widget:
@@ -1644,6 +1698,17 @@ class Window(Adw.ApplicationWindow):
                 self._hl_cards.append((line, card))
                 box.append(card)
             g.add(box)
+            pop = Gtk.Popover()
+            menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
+            for key, cb in (("hl_all_md", self._copy_all_md), ("hl_all_img", self._copy_all_img)):
+                b = Gtk.Button(label=tr(key))
+                b.add_css_class("flat")
+                b.connect("clicked", lambda _b, cb=cb, pop=pop: (pop.popdown(), cb()))
+                menu.append(b)
+            pop.set_child(menu)
+            exp = Gtk.MenuButton(label=tr("hl_export"), popover=pop, valign=Gtk.Align.CENTER)
+            exp.add_css_class("flat")
+            g.set_header_suffix(exp)
             return g
         rows = []
         veh = parse_new_vehicles(d.get("__new__"))
@@ -1776,6 +1841,29 @@ class Window(Adw.ApplicationWindow):
         self.get_clipboard().set(hl_markdown(line))
         self._toast(tr("hl_md_copied"))
 
+    def _shown_highlights(self):
+        """(line, card) of the highlights currently visible (the search may hide some)."""
+        return [(l, c) for l, c in self._hl_cards if c.get_visible() and c.get_width() > 0]
+
+    def _copy_all_md(self):
+        shown = self._shown_highlights()
+        if not shown:
+            return
+        title = (self.current or {}).get("commit", {}).get("message", "")
+        self.get_clipboard().set(f"## Datamine highlights — {title}\n\n" + "\n\n".join(hl_markdown(l) for l, _ in shown))
+        self._toast(tr("hl_all_md_copied"))
+
+    def _copy_all_img(self):
+        shown = self._shown_highlights()
+        if not shown:
+            return
+        try:
+            self.get_clipboard().set_texture(cards_sheet_texture([c for _, c in shown]))
+            self._toast(tr("hl_img_copied"))
+        except Exception as e:
+            print(f"copy all as image failed: {e}", file=sys.stderr)
+            self._toast(tr("hl_img_fail"))
+
     def _copy_hl_img(self, card: Gtk.Widget):
         try:
             self.get_clipboard().set_texture(widget_texture(card))
@@ -1873,7 +1961,7 @@ class Window(Adw.ApplicationWindow):
         def work():
             commits = _quiet(wt.fetch_recent_commits, wt.FETCH_DEPTH)
             if commits is None:
-                GLib.idle_add(self._toast, tr("poll_fail"))
+                GLib.idle_add(self._toast, net_error_text() or tr("poll_fail"))
                 return
             with self.lock:
                 last = self.state.get("last_sha")
@@ -1940,6 +2028,8 @@ class Window(Adw.ApplicationWindow):
         if self.last_poll:
             parts.append(tr("last_poll", t=time.strftime("%H:%M", time.localtime(self.last_poll))))
         parts.append(tr("disc_on") if wt.DISCORD_WEBHOOK_URL else tr("disc_off"))
+        if net_error_text():
+            parts.append("⚠ " + net_error_text())
         self.status.set_label(" · ".join(parts))
         return True
 
@@ -1996,11 +2086,28 @@ class Window(Adw.ApplicationWindow):
                                           active=wt.DISCORD_HIGHLIGHTS_ONLY)
         self._hl_only_row.connect("notify::active", self._on_hl_only_toggled)
         hook.add(self._hl_only_row)
+        test_row = Adw.ActionRow(title=tr("prefs_test"), subtitle=tr("prefs_test_sub"))
+        test_btn = Gtk.Button(label=tr("prefs_test_btn"), valign=Gtk.Align.CENTER)
+        test_btn.connect("clicked", self._on_test_discord)
+        test_row.add_suffix(test_btn)
+        hook.add(test_row)
         self._hook_status = Gtk.Label(css_classes=["dim-label"], xalign=0, margin_top=6)
         self._set_hook_status()
         hook.add(self._hook_status)
         page.add(hook)
         dlg.present(self)
+
+    def _on_test_discord(self, btn):
+        if not wt.DISCORD_WEBHOOK_URL:
+            self._toast(tr("test_nohook"))
+            return
+        btn.set_sensitive(False)
+
+        def work():
+            ok = _quiet(wt.send_discord_test)
+            GLib.idle_add(btn.set_sensitive, True)
+            GLib.idle_add(self._toast, tr("test_ok") if ok else (net_error_text() or tr("test_fail")))
+        threading.Thread(target=work, daemon=True).start()
 
     def _on_bg_toggled(self, row, _):
         global _bg_enabled
