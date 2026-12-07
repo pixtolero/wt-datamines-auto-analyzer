@@ -36,7 +36,9 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Discord test message, export of all the highlights, clearer network errors.</p><ul>"
+    "<p>Notifications for game version changes.</p><ul>"
+    "<li>Notified when Dev, WiP live or Regular live changes (Discord: live versions)</li>"
+    "<li>Discord test message, export of all the highlights, clearer network errors</li>"
     "<li>Preferences: send a test message to the Discord webhook</li>"
     "<li>Export all the highlights as Markdown or as one image</li>"
     "<li>Retries on network failures and clear error messages</li>"
@@ -201,6 +203,7 @@ STRINGS = {
         "pick_commit": "Select a commit", "empty_title": "No commit selected",
         "empty_desc": "Pick a commit from the list, or analyse one by its SHA.",
         "loading": "Analysing…", "discord": "Discord", "discord_tip": "Send this analysis to Discord",
+        "ver_notif_title": "New game version", "prefs_ver_notif": "Notify version changes", "prefs_ver_notif_sub": "Dev, WiP live and Regular live (Discord: live versions only)",
         "hl_export": "Export", "hl_all_md": "Copy all as Markdown", "hl_all_img": "Copy all as one image", "hl_all_md_copied": "Highlights copied",
         "prefs_test": "Send a test message", "prefs_test_sub": "Posts a sample (all categories and an image) to check the webhook and the layout", "prefs_test_btn": "Send", "test_ok": "Test message sent to Discord", "test_fail": "The test message failed", "test_nohook": "Configure the webhook first",
         "net_offline": "No connection to GitHub", "net_timeout": "GitHub is not answering (timeout)", "net_rate_limit": "GitHub rate limit reached, retry in about {minutes} min (set GITHUB_TOKEN to raise it)", "net_auth": "GitHub refused the token: check GITHUB_TOKEN", "net_webhook": "Discord webhook error ({code}): check the URL in Preferences",
@@ -273,6 +276,7 @@ STRINGS = {
         "pick_commit": "Sélectionnez un commit", "empty_title": "Aucun commit sélectionné",
         "empty_desc": "Choisissez un commit dans la liste, ou analysez-en un par son SHA.",
         "loading": "Analyse en cours…", "discord": "Discord", "discord_tip": "Envoyer cette analyse sur Discord",
+        "ver_notif_title": "Nouvelle version du jeu", "prefs_ver_notif": "Notifier les changements de version", "prefs_ver_notif_sub": "Dev, WiP live et Regular live (Discord : versions live uniquement)",
         "hl_export": "Exporter", "hl_all_md": "Tout copier en Markdown", "hl_all_img": "Tout copier en une image", "hl_all_md_copied": "Highlights copiés",
         "prefs_test": "Envoyer un message de test", "prefs_test_sub": "Publie un exemple (toutes les catégories et une image) pour vérifier le webhook et la mise en page", "prefs_test_btn": "Envoyer", "test_ok": "Message de test envoyé sur Discord", "test_fail": "Le message de test a échoué", "test_nohook": "Configure d'abord le webhook",
         "net_offline": "Pas de connexion à GitHub", "net_timeout": "GitHub ne répond pas (délai dépassé)", "net_rate_limit": "Limite de requêtes GitHub atteinte, réessai dans environ {minutes} min (définis GITHUB_TOKEN pour l'augmenter)", "net_auth": "GitHub a refusé le jeton : vérifie GITHUB_TOKEN", "net_webhook": "Erreur du webhook Discord ({code}) : vérifie l'URL dans les Préférences",
@@ -354,6 +358,7 @@ STRINGS = {
         "empty_title": "Nessun commit selezionato",
         "empty_desc": "Scegli un commit dall'elenco oppure analizzane uno tramite il suo SHA.",
         "loading": "Analisi in corso…",
+        "ver_notif_title": "Nuova versione del gioco", "prefs_ver_notif": "Notifica i cambi di versione", "prefs_ver_notif_sub": "Dev, WiP live e Regular live (Discord: solo versioni live)",
         "hl_export": "Esporta", "hl_all_md": "Copia tutto come Markdown", "hl_all_img": "Copia tutto come un'immagine", "hl_all_md_copied": "Highlight copiati",
         "prefs_test": "Invia un messaggio di prova", "prefs_test_sub": "Pubblica un esempio (tutte le categorie e un'immagine) per verificare il webhook e il layout", "prefs_test_btn": "Invia", "test_ok": "Messaggio di prova inviato su Discord", "test_fail": "Il messaggio di prova non è riuscito", "test_nohook": "Configura prima il webhook",
         "net_offline": "Nessuna connessione a GitHub", "net_timeout": "GitHub non risponde (timeout)", "net_rate_limit": "Limite di richieste GitHub raggiunto, riprova tra circa {minutes} min (imposta GITHUB_TOKEN per aumentarlo)", "net_auth": "GitHub ha rifiutato il token: controlla GITHUB_TOKEN", "net_webhook": "Errore del webhook Discord ({code}): controlla l'URL nelle Preferenze",
@@ -471,6 +476,7 @@ STRINGS = {
         "empty_title": "Ningún commit seleccionado",
         "empty_desc": "Elige un commit de la lista o analiza uno por su SHA.",
         "loading": "Analizando…",
+        "ver_notif_title": "Nueva versión del juego", "prefs_ver_notif": "Notificar cambios de versión", "prefs_ver_notif_sub": "Dev, WiP live y Regular live (Discord: solo versiones live)",
         "hl_export": "Exportar", "hl_all_md": "Copiar todo como Markdown", "hl_all_img": "Copiar todo como una imagen", "hl_all_md_copied": "Highlights copiados",
         "prefs_test": "Enviar un mensaje de prueba", "prefs_test_sub": "Publica un ejemplo (todas las categorías y una imagen) para comprobar el webhook y el diseño", "prefs_test_btn": "Enviar", "test_ok": "Mensaje de prueba enviado a Discord", "test_fail": "El mensaje de prueba falló", "test_nohook": "Configura primero el webhook",
         "net_offline": "Sin conexión con GitHub", "net_timeout": "GitHub no responde (tiempo agotado)", "net_rate_limit": "Límite de solicitudes de GitHub alcanzado, reintenta en unos {minutes} min (define GITHUB_TOKEN para ampliarlo)", "net_auth": "GitHub rechazó el token: revisa GITHUB_TOKEN", "net_webhook": "Error del webhook de Discord ({code}): revisa la URL en Preferencias",
@@ -588,6 +594,7 @@ STRINGS = {
         "empty_title": "Коммит не выбран",
         "empty_desc": "Выберите коммит из списка или проанализируйте любой по его SHA.",
         "loading": "Анализ…",
+        "ver_notif_title": "Новая версия игры", "prefs_ver_notif": "Уведомлять о смене версий", "prefs_ver_notif_sub": "Dev, WiP live и Regular live (Discord: только live-версии)",
         "hl_export": "Экспорт", "hl_all_md": "Копировать всё как Markdown", "hl_all_img": "Копировать всё одним изображением", "hl_all_md_copied": "Скопировано",
         "prefs_test": "Отправить тестовое сообщение", "prefs_test_sub": "Публикует пример (все категории и изображение), чтобы проверить вебхук и оформление", "prefs_test_btn": "Отправить", "test_ok": "Тестовое сообщение отправлено в Discord", "test_fail": "Не удалось отправить тестовое сообщение", "test_nohook": "Сначала настройте вебхук",
         "net_offline": "Нет соединения с GitHub", "net_timeout": "GitHub не отвечает (тайм-аут)", "net_rate_limit": "Достигнут лимит запросов GitHub, повтор через ~{minutes} мин (задайте GITHUB_TOKEN, чтобы увеличить)", "net_auth": "GitHub отклонил токен: проверьте GITHUB_TOKEN", "net_webhook": "Ошибка вебхука Discord ({code}): проверьте URL в настройках",
@@ -705,6 +712,7 @@ STRINGS = {
         "empty_title": "Kein Commit ausgewählt",
         "empty_desc": "Wähle einen Commit aus der Liste oder analysiere einen per SHA.",
         "loading": "Analysiere…",
+        "ver_notif_title": "Neue Spielversion", "prefs_ver_notif": "Versionswechsel melden", "prefs_ver_notif_sub": "Dev, WiP live und Regular live (Discord: nur Live-Versionen)",
         "hl_export": "Exportieren", "hl_all_md": "Alles als Markdown kopieren", "hl_all_img": "Alles als ein Bild kopieren", "hl_all_md_copied": "Highlights kopiert",
         "prefs_test": "Testnachricht senden", "prefs_test_sub": "Sendet ein Beispiel (alle Kategorien und ein Bild), um Webhook und Layout zu prüfen", "prefs_test_btn": "Senden", "test_ok": "Testnachricht an Discord gesendet", "test_fail": "Die Testnachricht ist fehlgeschlagen", "test_nohook": "Zuerst den Webhook einrichten",
         "net_offline": "Keine Verbindung zu GitHub", "net_timeout": "GitHub antwortet nicht (Zeitüberschreitung)", "net_rate_limit": "GitHub-Anfragelimit erreicht, erneuter Versuch in etwa {minutes} Min. (GITHUB_TOKEN setzen, um es zu erhöhen)", "net_auth": "GitHub hat das Token abgelehnt: GITHUB_TOKEN prüfen", "net_webhook": "Discord-Webhook-Fehler ({code}): URL in den Einstellungen prüfen",
@@ -1426,7 +1434,26 @@ class Window(Adw.ApplicationWindow):
     def _set_versions(self, versions):
         # keep the last known value when a download failed this time
         self.versions = {k: v or self.versions.get(k) for k, v in versions.items()}
+        self._check_version_changes()
         self._update_versions()
+
+    def _check_version_changes(self):
+        """Notify when dev / WiP live / Regular live moved since the last run (stored in the config)."""
+        cfg = load_config()
+        old = cfg.get("last_versions") or {}
+        changes = wt.version_changes(old, self.versions)
+        known = {**old, **{k: v for k, v in self.versions.items() if v}}
+        if known != old:
+            cfg["last_versions"] = known
+            save_config(cfg)
+        if not changes or not cfg.get("notify_versions", True) or _notify_mode == "off":
+            return
+        body = "\n".join(f"{tr('v_' + k)}: {o} → {n}" for k, o, n in changes)
+        self.get_application().send("versions", tr("ver_notif_title"), body)
+        live = [c for c in changes if c[0] in ("wip", "reg")]
+        if live and wt.DISCORD_WEBHOOK_URL:
+            labels = {k: tr("v_" + k) for k in wt.VERSION_KEYS}
+            threading.Thread(target=lambda: _quiet(wt.send_discord_versions, live, labels), daemon=True).start()
 
     def _update_versions(self):
         esc = GLib.markup_escape_text
@@ -2071,6 +2098,10 @@ class Window(Adw.ApplicationWindow):
         nrow.set_selected(NOTIFY_MODES.index(_notify_mode))
         nrow.connect("notify::selected", self._on_notify_mode)
         notif.add(nrow)
+        vrow = Adw.SwitchRow(title=tr("prefs_ver_notif"), subtitle=tr("prefs_ver_notif_sub"),
+                             active=load_config().get("notify_versions", True))
+        vrow.connect("notify::active", self._on_ver_notif_toggled)
+        notif.add(vrow)
         trow = Adw.ActionRow(title=tr("notify_test"), activatable=True)
         trow.connect("activated", self._on_notify_test)
         notif.add(trow)
@@ -2137,6 +2168,11 @@ class Window(Adw.ApplicationWindow):
         save_config(cfg)
         self._arm_timer()
         self._toast(tr("interval_saved", n=minutes))
+
+    def _on_ver_notif_toggled(self, row, _):
+        cfg = load_config()
+        cfg["notify_versions"] = row.get_active()
+        save_config(cfg)
 
     def _on_hl_only_toggled(self, row, _):
         wt.DISCORD_HIGHLIGHTS_ONLY = row.get_active()

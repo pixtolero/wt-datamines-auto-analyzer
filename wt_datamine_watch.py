@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.1"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -1036,6 +1036,27 @@ def send_discord_test() -> bool:
         ok = post_discord_messages(messages, [png])
     print(GREEN("Discord: test message sent.") if ok else RED("Discord: the test message failed."))
     return ok
+
+
+VERSION_KEYS = ("dev", "wip", "reg")
+
+
+def version_changes(old: dict, new: dict) -> list:
+    """[(key, old, new)] for the game versions (dev / wip / reg) that changed. Nothing is reported for a
+    version that was unknown before (first run) or that could not be downloaded this time."""
+    return [(k, old[k], new[k]) for k in VERSION_KEYS if old.get(k) and new.get(k) and old[k] != new[k]]
+
+
+def send_discord_versions(changes: list, labels: dict | None = None) -> bool:
+    """A short embed announcing new game versions: changes = [(key, old, new)]."""
+    if not DISCORD_WEBHOOK_URL or not changes:
+        return False
+    labels = labels or {"dev": "Dev", "wip": "WiP live", "reg": "Regular live"}
+    embed = {"title": "🚀 New game version" + ("s" if len(changes) > 1 else ""), "color": 0x2ECC71,
+             "description": "\n".join(f"**{labels.get(k, k)}**: `{o}` → `{n}`" for k, o, n in changes),
+             "footer": {"text": "WT Datamine Watch"},
+             "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
+    return post_discord_messages([[embed]], [])
 
 
 def send_discord_highlights(commit: dict, hl: list, attachments: list, color: int | None = None) -> bool:

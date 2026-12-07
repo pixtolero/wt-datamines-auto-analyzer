@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.1] - 2026-12-07
+
+### Added
+- **Notifications for game version changes**: a desktop notification when the Dev, WiP live or Regular live version changes (e.g. `WiP live: 2.61.0.64 → 2.61.0.65`), and a short Discord message for the live versions. The last known versions are stored, so nothing is sent on the first run. Can be switched off in Preferences → Notifications.
+
 ## [1.5.0] - 2026-12-06
 
 ### Added

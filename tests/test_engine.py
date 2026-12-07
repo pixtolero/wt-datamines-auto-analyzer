@@ -141,6 +141,27 @@ class DiscordLimits(unittest.TestCase):
         self.assertLess(len(msgs[0][0]["description"]), 200)
 
 
+class Versions(unittest.TestCase):
+    def test_changes_are_detected_per_branch(self):
+        old = {"dev": "2.62.0.20", "wip": "2.61.0.64", "reg": "2.61.0.64"}
+        new = {"dev": "2.62.0.21", "wip": "2.61.0.65", "reg": "2.61.0.64"}
+        self.assertEqual(wt.version_changes(old, new),
+                         [("dev", "2.62.0.20", "2.62.0.21"), ("wip", "2.61.0.64", "2.61.0.65")])
+
+    def test_first_run_and_failed_download_do_not_notify(self):
+        self.assertEqual(wt.version_changes({}, {"dev": "1.0.0.1", "wip": "1.0.0.1"}), [])
+        self.assertEqual(wt.version_changes({"dev": "1.0.0.1"}, {"dev": None}), [])
+
+    def test_discord_announcement(self):
+        wt.DISCORD_HIGHLIGHTS_ONLY = False
+        hook = FakeWebhook(wt)
+        self.assertTrue(wt.send_discord_versions([("reg", "2.61.0.64", "2.62.0.1")]))
+        embed = hook.sent[0][0]["embeds"][0]
+        self.assertIn("Regular live", embed["description"])
+        self.assertIn("2.62.0.1", embed["description"])
+        self.assertFalse(wt.send_discord_versions([]))
+
+
 class Network(unittest.TestCase):
     class Resp:
         def __init__(self, code=200, headers=None, body=None):
@@ -216,7 +237,7 @@ class I18n(unittest.TestCase):
         keys = ["p_fetch", "p_files", "p_diffs", "p_shop", "p_classify", "p_build", "p_finish",
                 "hl_copy_md", "hl_copy_img", "hl_export", "hl_all_md", "hl_all_img", "hl_all_md_copied", "hl_md_copied", "hl_img_copied", "hl_img_fail",
                 "net_offline", "net_timeout", "net_rate_limit", "net_auth", "net_webhook",
-                "prefs_test", "prefs_test_sub", "prefs_test_btn", "test_ok", "test_fail", "test_nohook"]
+                "ver_notif_title", "prefs_ver_notif", "prefs_ver_notif_sub", "prefs_test", "prefs_test_sub", "prefs_test_btn", "test_ok", "test_fail", "test_nohook"]
         for lang, table in strings.items():
             for k in keys:
                 self.assertIn(k, table, f"{lang} lacks {k}")
