@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.7] - 2026-12-08
+
+### Added
+- Export menu: "Save all as a PNG file…" (bypasses the clipboard); the image size is printed in the terminal and export errors are shown in the toast.
+
 ## [1.5.6] - 2026-12-08
 
 ### Changed

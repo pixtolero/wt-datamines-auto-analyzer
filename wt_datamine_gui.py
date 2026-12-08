@@ -37,6 +37,7 @@ APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
     "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>Export: save all highlights as a PNG file, clearer export errors</li>"
     "<li>New colour icon; image export redrawn (fixes the empty image)</li>"
     "<li>Weapons rebalanced and modification changes as highlights</li>"
     "<li>All new images grouped in one highlight card</li>"
@@ -211,7 +212,7 @@ STRINGS = {
         "empty_desc": "Pick a commit from the list, or analyse one by its SHA.",
         "loading": "Analysing…", "discord": "Discord", "discord_tip": "Send this analysis to Discord",
         "ver_notif_title": "New game version", "prefs_ver_notif": "Notify version changes", "prefs_ver_notif_sub": "Dev, WiP live and Regular live (Discord: live versions only)",
-        "hl_export": "Export", "hl_all_md": "Copy all as Markdown", "hl_all_img": "Copy all as one image", "hl_all_md_copied": "Highlights copied",
+        "hl_export": "Export", "hl_all_md": "Copy all as Markdown", "hl_all_img": "Copy all as one image", "hl_all_png": "Save all as a PNG file…", "hl_all_md_copied": "Highlights copied",
         "prefs_test": "Send a test message", "prefs_test_sub": "Posts a sample (all categories and an image) to check the webhook and the layout", "prefs_test_btn": "Send", "test_ok": "Test message sent to Discord", "test_fail": "The test message failed", "test_nohook": "Configure the webhook first",
         "net_offline": "No connection to GitHub", "net_timeout": "GitHub is not answering (timeout)", "net_rate_limit": "GitHub rate limit reached, retry in about {minutes} min (set GITHUB_TOKEN to raise it)", "net_auth": "GitHub refused the token: check GITHUB_TOKEN", "net_webhook": "Discord webhook error ({code}): check the URL in Preferences",
         "hl_copy_md": "Copy as Markdown", "hl_copy_img": "Copy as image", "hl_md_copied": "Highlight copied", "hl_img_copied": "Image copied", "hl_img_fail": "Could not create the image",
@@ -284,7 +285,7 @@ STRINGS = {
         "empty_desc": "Choisissez un commit dans la liste, ou analysez-en un par son SHA.",
         "loading": "Analyse en cours…", "discord": "Discord", "discord_tip": "Envoyer cette analyse sur Discord",
         "ver_notif_title": "Nouvelle version du jeu", "prefs_ver_notif": "Notifier les changements de version", "prefs_ver_notif_sub": "Dev, WiP live et Regular live (Discord : versions live uniquement)",
-        "hl_export": "Exporter", "hl_all_md": "Tout copier en Markdown", "hl_all_img": "Tout copier en une image", "hl_all_md_copied": "Highlights copiés",
+        "hl_export": "Exporter", "hl_all_md": "Tout copier en Markdown", "hl_all_img": "Tout copier en une image", "hl_all_png": "Tout enregistrer en fichier PNG…", "hl_all_md_copied": "Highlights copiés",
         "prefs_test": "Envoyer un message de test", "prefs_test_sub": "Publie un exemple (toutes les catégories et une image) pour vérifier le webhook et la mise en page", "prefs_test_btn": "Envoyer", "test_ok": "Message de test envoyé sur Discord", "test_fail": "Le message de test a échoué", "test_nohook": "Configure d'abord le webhook",
         "net_offline": "Pas de connexion à GitHub", "net_timeout": "GitHub ne répond pas (délai dépassé)", "net_rate_limit": "Limite de requêtes GitHub atteinte, réessai dans environ {minutes} min (définis GITHUB_TOKEN pour l'augmenter)", "net_auth": "GitHub a refusé le jeton : vérifie GITHUB_TOKEN", "net_webhook": "Erreur du webhook Discord ({code}) : vérifie l'URL dans les Préférences",
         "hl_copy_md": "Copier en Markdown", "hl_copy_img": "Copier en image", "hl_md_copied": "Highlight copié", "hl_img_copied": "Image copiée", "hl_img_fail": "Impossible de créer l'image",
@@ -1823,7 +1824,7 @@ class Window(Adw.ApplicationWindow):
             g.add(box)
             pop = Gtk.Popover()
             menu = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=2)
-            for key, cb in (("hl_all_md", self._copy_all_md), ("hl_all_img", self._copy_all_img)):
+            for key, cb in (("hl_all_md", self._copy_all_md), ("hl_all_img", self._copy_all_img), ("hl_all_png", self._save_all_png)):
                 b = Gtk.Button(label=tr(key))
                 b.add_css_class("flat")
                 b.connect("clicked", lambda _b, cb=cb, pop=pop: (pop.popdown(), cb()))
@@ -1976,17 +1977,43 @@ class Window(Adw.ApplicationWindow):
         self.get_clipboard().set(f"## Datamine highlights — {title}\n\n" + "\n\n".join(hl_markdown(l) for l, _ in shown))
         self._toast(tr("hl_all_md_copied"))
 
+    def _save_all_png(self):
+        shown = self._shown_highlights()
+        if not shown:
+            return
+        try:
+            tex = lines_texture(self, [l for l, _ in shown])
+            print(f"image export: {tex.get_width()}x{tex.get_height()}", file=sys.stderr)
+        except Exception as e:
+            import traceback; traceback.print_exc()
+            self._toast(f"{tr('hl_img_fail')} ({e})")
+            return
+        dlg = Gtk.FileDialog()
+        dlg.set_initial_name("wt-highlights.png")
+
+        def done(d, res):
+            try:
+                f = d.save_finish(res)
+            except GLib.Error:
+                return                                   # cancelled
+            if tex.save_to_png(f.get_path()):
+                self._toast(f.get_path())
+            else:
+                self._toast(tr("hl_img_fail"))
+        dlg.save(self, None, done)
+
     def _copy_all_img(self):
         shown = self._shown_highlights()
         if not shown:
             return
         try:
-            r = put_image(self, lines_texture(self, [l for l, _ in shown]))
+            tex = lines_texture(self, [l for l, _ in shown])
+            print(f"image export: {tex.get_width()}x{tex.get_height()}", file=sys.stderr)
+            r = put_image(self, tex)
             self._toast(tr("hl_img_copied") if r == "clip" else r)
         except Exception as e:
             import traceback; traceback.print_exc()
-            print(f"copy all as image failed: {e}", file=sys.stderr)
-            self._toast(tr("hl_img_fail"))
+            self._toast(f"{tr('hl_img_fail')} ({e})")
 
     def _copy_hl_img(self, card: Gtk.Widget):
         try:
