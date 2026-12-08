@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.2"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.3"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -546,14 +546,15 @@ def fallback_files(sha: str, parent_sha: str) -> list:
     return out
 
 
-LOCAL_DIFF_MAX_FILES = 40       # at most this many omitted diffs are rebuilt per commit (2 downloads each)
+LOCAL_DIFF_MAX_FILES = 320      # at most this many omitted diffs are rebuilt per commit (2 downloads each)
+LOCAL_DIFF_WORKERS = 8          # ... downloaded in parallel
 LOCAL_DIFF_MAX_LINES = 30000    # ... and only for files whose change is not absurdly big
 
 
 # Files that decide what a commit is about (new vehicles, BR, events, packs, unlocks): their patch is
 # rebuilt first and does not count against LOCAL_DIFF_MAX_FILES, whatever size GitHub reports.
 KEY_PATCH_RE = re.compile(
-    r"^(?:char\.vromfs\.bin_u/config/(?:shop|wpcost|unittags|unlocks|game_settings)\.blkx"
+    r"^(?:char\.vromfs\.bin_u/config/(?:shop|wpcost|unittags|unlocks|skins|game_settings)\.blkx"
     r"|lang\.vromfs\.bin_u/lang/(?:units|unlocks_[\w]+)\.csv"
     r"|regional-lang\.vromfs\.bin_u/lang/(?:special_events|regional_trophies|regional_titles|regional_decals)\.csv"
     r"|regional\.vromfs\.bin_u/config/(?:unlocks_ext|decals_ext|gui_regional)\.blkx)$")
@@ -574,9 +575,22 @@ def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
     cand.sort(key=lambda f: (not VEHICLE_FILE_RE.match(f["path"]), f.get("changes") or 0))
     done = 0
     todo = key + cand[:LOCAL_DIFF_MAX_FILES]
+    if len(todo) > 1:                          # fetch every revision in parallel; the loop below then reads the cache
+        from concurrent.futures import ThreadPoolExecutor
+        fetched = 0
+        with ThreadPoolExecutor(max_workers=LOCAL_DIFF_WORKERS) as pool:
+            jobs = [pool.submit(raw_lines, ref, f["path"]) for f in todo for ref in (sha, parent_sha)]
+            for fut in jobs:
+                try:
+                    fut.result()
+                except Exception:
+                    pass
+                fetched += 1
+                if fetched % 10 == 0:
+                    progress(0.2 + 0.55 * fetched / len(jobs), "p_diffs", n=fetched // 2, total=len(todo))
     for n, f in enumerate(todo, 1):
-        if n % 5 == 1 or n == len(todo):
-            progress(0.2 + 0.65 * n / len(todo), "p_diffs", n=n, total=len(todo))
+        if n % 20 == 1 or n == len(todo):
+            progress(0.75 + 0.1 * n / len(todo), "p_diffs", n=n, total=len(todo))
         new, old = raw_lines(sha, f["path"]), raw_lines(parent_sha, f["path"])
         if new is None or old is None:
             continue
@@ -1837,10 +1851,16 @@ def make_header_resolver(sha: str, path: str):
     return resolve
 
 
+ECON_LABELS = {"repairCostArcade": "repair cost AB", "repairCostHistorical": "repair cost RB",
+               "repairCostSimulation": "repair cost SB", "value": "purchase cost (SL)", "expMul": "RP multiplier",
+               "rewardMulArcade": "SL multiplier AB", "rewardMulHistorical": "SL multiplier RB",
+               "rewardMulSimulation": "SL multiplier SB"}
+
+
 def _shop_flag_notes(patch: str, resolve=None, any_indent: bool = False) -> list:
     """Per-entry changes of gift / platform visibility / pack / requirements in shop & wpcost diffs."""
     watched = ("gift", "showByPlatform", "reqAir", "rank", "costGold", "purchaseTrophyGift",
-               "showOnlyWhenBought", "hideFeature", "unitClass", "country", "showOnlyWhenResearch")
+               "showOnlyWhenBought", "hideFeature", "unitClass", "country", "showOnlyWhenResearch") + tuple(ECON_LABELS)
     notes, current = [], None
     changes: dict[str, list] = {}
     ln = 0
@@ -1863,7 +1883,7 @@ def _shop_flag_notes(patch: str, resolve=None, any_indent: bool = False) -> list
             continue
         if sign in "+-":
             m2 = re.match(r'^\s*"(\w+)":\s*"?([^",}]*)"?,?\s*$', body)
-            if m2 and m2.group(1) in watched:
+            if m2 and m2.group(1) in watched and (m2.group(1) not in ECON_LABELS or _indent(body) == 4):
                 ent = current
                 if ent is None and resolve and any_indent:
                     ent = resolve(max(ln, 1), _indent(body))
@@ -1874,7 +1894,13 @@ def _shop_flag_notes(patch: str, resolve=None, any_indent: bool = False) -> list
     for ent, lst in changes.items():
         olds = {k: v for s_, k, v in lst if s_ == "-"}
         news = {k: v for s_, k, v in lst if s_ == "+"}
+        econ = [f"{ECON_LABELS[k]} {olds[k]} → {news[k]}" for k in ECON_LABELS
+                if k in olds and k in news and olds[k] != news[k]]
+        if econ:                                   # repair cost AB / RB / SB, purchase cost, multipliers: one line
+            notes.append((ent, "economy: " + ", ".join(econ)))
         for k in dict.fromkeys([k for _, k, _ in lst]):
+            if k in ECON_LABELS:
+                continue
             if k in olds and k in news:
                 if olds[k] != news[k]:
                     notes.append((ent, _flag_text(k, olds[k], news[k], "changed")))
@@ -2818,6 +2844,27 @@ def preorder_notes(lang_items: list) -> list:
     return hl
 
 
+def skin_unlock_notes(files: list) -> dict:
+    """{vehicle id: [(skin, cost in GE)]} for the camouflages added to char/config/skins.blkx (cost 0 = free)."""
+    out: dict = {}
+    for f in files:
+        if not f["path"].endswith("char.vromfs.bin_u/config/skins.blkx") or not f.get("patch"):
+            continue
+        cur = None
+        for ln in f["patch"].splitlines():
+            m = re.match(r'^\+\s*"([\w.\-]+)/([\w.\-]+)":\s*\{', ln)
+            if m:
+                cur = (m.group(1), m.group(2))
+                out.setdefault(cur[0], []).append([cur[1], None])
+                continue
+            m = re.match(r'^\+\s*"costGold":\s*(-?\d+)', ln)
+            if m and cur and out[cur[0]][-1][0] == cur[1]:
+                out[cur[0]][-1][1] = int(m.group(1))
+            elif not ln.startswith("+"):
+                cur = None if ln[:1] == "-" or ln.startswith("@@") else cur
+    return {k: [(a, b) for a, b in v] for k, v in out.items()}
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
                      sound_lines: list | None = None) -> list:
@@ -2915,6 +2962,15 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         for p_ in decal_imgs:
             if shown.search(p_):
                 img_out.append(f"decal {Path(p_).stem}|{p_}")
+    for unit, skins in skin_unlock_notes(files).items():
+        costs = {c for _, c in skins if c is not None}
+        if len(costs) == 1:                                  # one price for all: say it once
+            c0 = next(iter(costs))
+            names = ", ".join(sk for sk, _ in skins)
+            tail = " — free" if c0 == 0 else " — not sold for GE" if c0 < 0 else f" — {c0} GE each"
+        else:
+            names, tail = ", ".join(sk if c is None else f"{sk} ({c} GE)" for sk, c in skins), ""
+        hl.append(f"🎨 {len(skins)} new camouflage{'s' if len(skins) > 1 else ''} for {ph(unit)}: {names}{tail}")
     for n_ in out.get("Missions", []):
         if "join-in-progress" in n_:
             hl.append("🗺️ Mission: " + _one_line(n_, 400))

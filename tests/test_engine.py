@@ -270,6 +270,42 @@ class Network(unittest.TestCase):
         del hook
 
 
+class Gist(unittest.TestCase):
+    """Camouflage unlocks (skins.blkx), economy notes and the parallel diff prefetch."""
+    PATH = "char.vromfs.bin_u/config/skins.blkx"
+
+    def _skins(self, cost):
+        patch = ('@@ -1,1 +1,6 @@\n+  "us_x/ragtag": {\n+    "costGold": %s\n+  },\n'
+                 '+  "us_x/grey": {\n+    "costGold": %s\n+  },\n') % (cost, cost)
+        return [{"path": self.PATH, "patch": patch}]
+
+    def test_skin_costs_are_parsed(self):
+        self.assertEqual(wt.skin_unlock_notes(self._skins(200)), {"us_x": [("ragtag", 200), ("grey", 200)]})
+
+    def test_skin_highlight_wording(self):
+        for cost, tail in ((200, "200 GE each"), (0, "free"), (-1, "not sold for GE")):
+            hl = []
+            try:
+                wt.build_highlights(self._skins(cost), {}, {}, {}, [], {}, {}, None)
+            except Exception:
+                pass
+            out = wt.build_highlights(self._skins(cost), {}, {}, {}, [], {}, {})
+            text = "\n".join(out if isinstance(out, list) else out[0] if out else [])
+            self.assertIn(tail, text)
+            self.assertNotIn("-1 GE", text)
+
+    def test_parallel_prefetch_keeps_working(self):
+        calls = []
+        orig = wt.raw_lines
+        wt.raw_lines = lambda ref, path: calls.append((ref, path)) or ["a"]
+        try:
+            files = [{"path": "x/a.blkx", "status": "modified", "patch": ""}]
+            wt.fill_missing_patches(files, "new", "old")
+        finally:
+            wt.raw_lines = orig
+        self.assertTrue(all(r in ("new", "old") for r, _ in calls))
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()

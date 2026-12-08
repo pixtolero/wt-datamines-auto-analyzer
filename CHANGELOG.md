@@ -2,6 +2,18 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.3] - 2026-12-08
+
+### Added
+- **Camouflage unlocks** (`skins.blkx`) are highlighted with their GE price (free / not sold / N GE each).
+- **Economy notes**: repair cost (AB / RB / SB), purchase cost and multiplier changes are listed per vehicle.
+
+### Fixed
+- Image export: the clipboard now receives a PNG (and the texture); if it refuses, a PNG is saved in the Pictures folder.
+
+### Changed
+- Missiles, AA and ground weapons are no longer hidden on big commits: up to 320 files are diffed locally (was 40), downloaded in parallel with a progress indicator.
+
 ## [1.5.2] - 2026-12-07
 
 ### Changed

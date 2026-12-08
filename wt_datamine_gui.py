@@ -37,6 +37,7 @@ APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
     "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>Camouflage unlocks with GE price, economy (repair cost) notes, weapons no longer hidden on big commits</li>"
     "<li>Much more detailed sound highlights (sound_studio.blkx compared structurally)</li>"
     "<li>UI script reworks are no longer highlights</li>"
     "<li>Notifications for game version changes</li>"
@@ -1001,6 +1002,30 @@ def widget_texture(w: Gtk.Widget):
     return w.get_native().get_renderer().render_texture(node, rect)
 
 
+def put_image(win, texture) -> str:
+    """Put a texture on the clipboard as image/png (plus the texture itself). If the clipboard refuses it,
+    save a PNG in the Pictures folder instead. Returns "clip" or the saved file path."""
+    import traceback
+    try:
+        png = texture.save_to_png_bytes()
+        win.get_clipboard().set_content(Gdk.ContentProvider.new_union([
+            Gdk.ContentProvider.new_for_bytes("image/png", png),
+            Gdk.ContentProvider.new_for_value(texture)]))
+        return "clip"
+    except Exception:
+        traceback.print_exc()
+    try:
+        win.get_clipboard().set_texture(texture)
+        return "clip"
+    except Exception:
+        traceback.print_exc()
+    d = GLib.get_user_special_dir(GLib.UserDirectory.DIRECTORY_PICTURES) or os.path.expanduser("~")
+    path = os.path.join(d, f"wt-highlights-{int(time.time())}.png")
+    if not texture.save_to_png(path):
+        raise RuntimeError("could not save the PNG")
+    return path
+
+
 def cards_sheet_texture(cards: list):
     """All the given cards on one image (several columns when there are many), on an opaque background."""
     from gi.repository import Graphene
@@ -1888,16 +1913,17 @@ class Window(Adw.ApplicationWindow):
         if not shown:
             return
         try:
-            self.get_clipboard().set_texture(cards_sheet_texture([c for _, c in shown]))
-            self._toast(tr("hl_img_copied"))
+            r = put_image(self, cards_sheet_texture([c for _, c in shown]))
+            self._toast(tr("hl_img_copied") if r == "clip" else r)
         except Exception as e:
+            import traceback; traceback.print_exc()
             print(f"copy all as image failed: {e}", file=sys.stderr)
             self._toast(tr("hl_img_fail"))
 
     def _copy_hl_img(self, card: Gtk.Widget):
         try:
-            self.get_clipboard().set_texture(widget_texture(card))
-            self._toast(tr("hl_img_copied"))
+            r = put_image(self, widget_texture(card))
+            self._toast(tr("hl_img_copied") if r == "clip" else r)
         except Exception as e:                      # renderer unavailable, old GTK…
             print(f"copy as image failed: {e}", file=sys.stderr)
             self._toast(tr("hl_img_fail"))
