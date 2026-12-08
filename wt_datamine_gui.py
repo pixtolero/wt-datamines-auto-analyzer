@@ -37,6 +37,7 @@ APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
     "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>New colour icon; image export redrawn (fixes the empty image)</li>"
     "<li>Weapons rebalanced and modification changes as highlights</li>"
     "<li>All new images grouped in one highlight card</li>"
     "<li>Camouflage unlocks with GE price, economy (repair cost) notes, weapons no longer hidden on big commits</li>"
@@ -1004,6 +1005,71 @@ def widget_texture(w: Gtk.Widget):
     return w.get_native().get_renderer().render_texture(node, rect)
 
 
+HL_COLORS = {"hl-new": "#2ec27e", "hl-br": "#e5a50a", "hl-event": "#3584e4", "hl-art": "#9141ac",
+             "hl-img": "#62a0ea", "hl-pre": "#f5c211", "hl-snd": "#ff7800"}
+
+
+def lines_texture(widget: Gtk.Widget, lines: list):
+    """Draw the highlight cards ourselves (Pango text + GSK nodes) instead of snapshotting the live
+    widgets, which came out empty on some setups. Several columns when there are many cards."""
+    from gi.repository import Graphene, Gsk, Pango
+    dark = Adw.StyleManager.get_default().get_dark()
+    def rgba(h, a=1.0):
+        c = Gdk.RGBA()
+        c.parse(h)
+        c.alpha = a
+        return c
+    fg, bg = rgba("#ffffff" if dark else "#1e1e1e"), rgba("#242424" if dark else "#fafafa")
+    card_bg = rgba("#ffffff" if dark else "#000000", 0.07)
+    n, gap, pad, colw = len(lines), 12, 14, 640
+    cols = 1 if n <= 8 else 2 if n <= 24 else 3 if n <= 80 else 4
+
+    def layout(text, bold=False, width=0):
+        lo = widget.create_pango_layout("")
+        lo.set_markup(("<b>%s</b>" if bold else "%s") % GLib.markup_escape_text(text), -1)
+        if width:
+            lo.set_width(width * Pango.SCALE)
+            lo.set_wrap(Pango.WrapMode.WORD_CHAR)
+        return lo
+
+    cards = []
+    for line in lines:
+        icon, head, items = hl_parts(line)
+        hd = layout(f"{icon}  {head}", True, colw - 2 * pad - 4)
+        its = [layout("•  " + i, False, colw - 2 * pad - 4 - 26) for i in items]
+        h = pad + hd.get_pixel_size()[1] + sum(l.get_pixel_size()[1] + 3 for l in its) + pad
+        cards.append((hd, its, h, rgba(HL_COLORS.get(hl_class(line), "#62a0ea"))))
+    col_h, place = [0] * cols, []
+    for hd, its, h, acc in cards:
+        i = col_h.index(min(col_h))
+        place.append((i, col_h[i], hd, its, h, acc))
+        col_h[i] += h + gap
+    width, height = cols * colw + (cols + 1) * gap, max(col_h) + gap
+    snap = Gtk.Snapshot()
+    rect = Graphene.Rect().init(0, 0, width, height)
+    snap.append_color(bg, rect)
+    for i, y, hd, its, h, acc in place:
+        x0, y0 = gap + i * (colw + gap), gap + y
+        card_rect = Graphene.Rect().init(x0, y0, colw, h)
+        rr = Gsk.RoundedRect()
+        rr.init_from_rect(card_rect, 12)
+        snap.push_rounded_clip(rr)
+        snap.append_color(card_bg, card_rect)
+        snap.append_color(acc, Graphene.Rect().init(x0, y0, 4, h))
+        snap.pop()
+        ty = y0 + pad
+        for lo, dx in [(hd, 0)] + [(l, 26) for l in its]:
+            snap.save()
+            snap.translate(Graphene.Point().init(x0 + 4 + pad + dx, ty))
+            snap.append_layout(lo, fg)
+            snap.restore()
+            ty += lo.get_pixel_size()[1] + (0 if lo is hd else 3)
+    node = snap.to_node()
+    if node is None:
+        raise RuntimeError("empty render node")
+    return widget.get_native().get_renderer().render_texture(node, rect)
+
+
 def put_image(win, texture) -> str:
     """Put a texture on the clipboard as image/png (plus the texture itself). If the clipboard refuses it,
     save a PNG in the Pictures folder instead. Returns "clip" or the saved file path."""
@@ -1915,7 +1981,7 @@ class Window(Adw.ApplicationWindow):
         if not shown:
             return
         try:
-            r = put_image(self, cards_sheet_texture([c for _, c in shown]))
+            r = put_image(self, lines_texture(self, [l for l, _ in shown]))
             self._toast(tr("hl_img_copied") if r == "clip" else r)
         except Exception as e:
             import traceback; traceback.print_exc()
@@ -1924,7 +1990,8 @@ class Window(Adw.ApplicationWindow):
 
     def _copy_hl_img(self, card: Gtk.Widget):
         try:
-            r = put_image(self, widget_texture(card))
+            line = next((l for l, c in self._hl_cards if c is card), None)
+            r = put_image(self, lines_texture(self, [line]) if line else widget_texture(card))
             self._toast(tr("hl_img_copied") if r == "clip" else r)
         except Exception as e:                      # renderer unavailable, old GTK…
             print(f"copy as image failed: {e}", file=sys.stderr)
