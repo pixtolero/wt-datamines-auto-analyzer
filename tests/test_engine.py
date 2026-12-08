@@ -306,6 +306,24 @@ class Gist(unittest.TestCase):
         self.assertTrue(all(r in ("new", "old") for r, _ in calls))
 
 
+class ImageGroup(unittest.TestCase):
+    def _hl(self, paths):
+        files = [{"path": p, "status": "added", "patch": ""} for p in paths]
+        return [h for h in wt.build_highlights(files, {}, {}, {}, [], {}, {}) if h.startswith("🖼")]
+
+    def test_frames_collapse_and_share_one_card(self):
+        paths = [f"x/avatar_frames/frame_anim_lights_{i:03d}.png" for i in range(30)]
+        paths += ["x/tex.vromfs.bin_u/tanks/us_m1.png"]
+        out = self._hl(paths)
+        self.assertEqual(len(out), 1)
+        self.assertIn("30 frames 000–029", out[0])
+        self.assertNotIn("lights_001", out[0])
+
+    def test_single_kind_uses_it_as_title(self):
+        out = self._hl([f"x/avatar_frames/frame_a_{i}.png" for i in range(3)])
+        self.assertTrue(out[0].startswith("🖼️ New profile frames: "))
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()

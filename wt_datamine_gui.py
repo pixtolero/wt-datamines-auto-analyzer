@@ -37,6 +37,7 @@ APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
     "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>All new images grouped in one highlight card</li>"
     "<li>Camouflage unlocks with GE price, economy (repair cost) notes, weapons no longer hidden on big commits</li>"
     "<li>Much more detailed sound highlights (sound_studio.blkx compared structurally)</li>"
     "<li>UI script reworks are no longer highlights</li>"

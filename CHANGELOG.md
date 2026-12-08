@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.4] - 2026-12-08
+
+### Changed
+- All the new images (profile frames, decals, vehicle art) are grouped in a single highlight card; numbered animation frames are collapsed (e.g. "30 frames 000–029") and vehicles with the same number of files are listed together.
+
 ## [1.5.3] - 2026-12-08
 
 ### Added

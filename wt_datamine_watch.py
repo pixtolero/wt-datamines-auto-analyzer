@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.3"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.4"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -2938,19 +2938,40 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
 
     added = [f["path"] for f in files if f.get("status") == "added" and _IMG_EXT_RE.search(f["path"])]
     frames = [re.sub(r"^frame_", "", Path(p).stem) for p in added if "/avatar_frames/" in p]
-    if frames:
-        hl.append("🖼️ New profile frame" + ("s" if len(frames) > 1 else "") + ": " + ", ".join(frames))
     decal_imgs = [p for p in added if re.search(r"/decals?/", p)]
-    if decal_imgs:
-        hl.append(f"🎨 {len(decal_imgs)} new decal image(s)")
     art: dict = {}
     for p_ in added:
         m = (re.search(r"/gameuiskin/([\w]+?)_ico\.svg$", p_) or re.search(r"(?:^|/)atlases\.vromfs\.bin_u/units/([\w]+)\.png$", p_)
              or re.search(r"(?:^|/)tex\.vromfs\.bin_u/(?:tanks|aircrafts|helicopters|ships|boats)/([\w]+)\.png$", p_))
         if m and not m.group(1).startswith(("frame_", "cardicon_")):
             art.setdefault(m.group(1), []).append(p_)
-    for ent, ps in art.items():
-        hl.append(f"🖼️ {ph(ent)}: {len(ps)} new image file(s) (icon / tech tree / statcard art)")
+    img_items = []                                           # all the images in ONE highlight card
+    if frames:
+        seq: dict = {}
+        for fr in frames:                                    # collapse numbered animation frames
+            m = re.match(r"^(.*?)_?(\d+)$", fr)
+            seq.setdefault(m.group(1) if m else fr, []).append(m.group(2) if m else None)
+        parts = []
+        for base, nums in seq.items():
+            if nums[0] is None or len(nums) == 1:
+                parts.append(base if nums[0] is None else f"{base}_{nums[0]}")
+            else:
+                parts.append(f"{base} ({len(nums)} frames {min(nums)}–{max(nums)})")
+        img_items.append("profile frames: " + ", ".join(parts))
+    if decal_imgs:
+        img_items.append(f"decals: {len(decal_imgs)} new image(s)")
+    if art:
+        by_n: dict = {}
+        for ent, ps in art.items():
+            by_n.setdefault(len(ps), []).append(ph(ent))
+        for n_, names_ in sorted(by_n.items(), key=lambda kv: -len(kv[1])):
+            img_items.append(f"vehicle art ({n_} file{'s' if n_ > 1 else ''} each: icon / tech tree / statcard): "
+                             + ", ".join(names_))
+    if len(img_items) == 1:                                  # a single kind: its name is the title (", " list)
+        lab, _, body = img_items[0].partition(": ")
+        hl.append(f"🖼️ New {lab}: {body}")
+    elif img_items:
+        hl.append("🖼️ New images: " + "; ".join(img_items))
     if img_out is not None:                  # the pictures worth showing next to the highlights: "label|path"
         shown = re.compile(r"\.(png|jpe?g|webp|gif)$", re.I)
         for ent, ps in art.items():
