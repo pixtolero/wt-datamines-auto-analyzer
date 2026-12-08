@@ -324,6 +324,30 @@ class ImageGroup(unittest.TestCase):
         self.assertTrue(out[0].startswith("🖼️ New profile frames: "))
 
 
+class WeaponsAndMods(unittest.TestCase):
+    def _hl(self, out):
+        return wt.build_highlights([], {}, {}, {}, [], {}, out)
+
+    def test_weapons_are_grouped_by_identical_change(self):
+        out = {"Weapon: il_python_5, Weapon: us_aim9x": ["lockMode: LOBL → LOAL+LOBL", "rangeBand1: 9000 → 6765 (-25%)"],
+               "Weapon: aksu_74": ["gun_offset_up: -0.01 → -0.06"]}
+        hl = [h for h in self._hl(out) if h.startswith("🚀")]
+        self.assertEqual(len(hl), 1)
+        self.assertIn("il_python_5, us_aim9x", hl[0])
+        self.assertNotIn("aksu_74", hl[0])
+
+    def test_modification_changes_per_vehicle(self):
+        out = {"MiG-35": ["removed a: tier 1, modClass weapon", "added b: tier 1, modClass weapon",
+                          "removed c: tier 2, modClass weapon", "added c: prevModification b, tier 2, modClass weapon",
+                          "removed throttle"]}
+        hl = [h for h in self._hl(out) if h.startswith("🔧")]
+        self.assertEqual(len(hl), 1)
+        self.assertIn("removed: a", hl[0])
+        self.assertIn("added: b", hl[0])
+        self.assertIn("requirements changed: c", hl[0])
+        self.assertNotIn("throttle", hl[0])
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()

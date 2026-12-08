@@ -37,6 +37,7 @@ APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
     "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>Weapons rebalanced and modification changes as highlights</li>"
     "<li>All new images grouped in one highlight card</li>"
     "<li>Camouflage unlocks with GE price, economy (repair cost) notes, weapons no longer hidden on big commits</li>"
     "<li>Much more detailed sound highlights (sound_studio.blkx compared structurally)</li>"
@@ -939,7 +940,7 @@ def parse_new_vehicles(lines: list) -> list:
 
 
 HL_CLASSES = (("🆕", "hl-new"), ("📈", "hl-br"), ("🎉", "hl-event"), ("🎨", "hl-art"), ("🏷", "hl-art"),
-              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"), ("🚂", "hl-new"), ("🧩", "hl-new"), ("🪖", "hl-new"))
+              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"), ("🚂", "hl-new"), ("🧩", "hl-new"), ("🚀", "hl-snd"), ("🔧", "hl-pre"), ("🪖", "hl-new"))
 
 
 def hl_class(line: str) -> str:

@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.4"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.5"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -2983,6 +2983,43 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         for p_ in decal_imgs:
             if shown.search(p_):
                 img_out.append(f"decal {Path(p_).stem}|{p_}")
+    # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
+    wkey = re.compile(r"^(lockMode|rangeBand\d|rangeMax|rangeMin|launchAngleMax|timeToGain\d|timeTableCorrection|"
+                      r"time|timeFire|speed|mass|maxDistance|reloadTime|bulletCount|dragCx|endSpeed|minDist)\b")
+    wgroups: dict = {}
+    for subj, notes in out.items():
+        if not subj.startswith("Weapon: "):
+            continue
+        keep = [n for n in notes if wkey.match(n.split(" ", 1)[0].rstrip(":")) or wkey.match(n.split(" ", 2)[1] if n.startswith("added ") else "")]
+        keep = [n for n in keep if not n.startswith(("added backGroundFactor",))][:4]
+        if keep:
+            wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
+    if wgroups:
+        items = [f"{', '.join(dict.fromkeys(names))}: {changes}" for changes, names in wgroups.items()]
+        hl.append("🚀 Weapons rebalanced: " + "; ".join(items[:12]))
+    # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
+            continue
+        rem, add = {}, {}
+        for n in notes:
+            m = re.match(r"^(removed|added) (\w+):.*(?:tier|prevModification|reqModification|modClass).*$", n)
+            if m and not m.group(2) in ("node", "preset", "emitter"):
+                (rem if m.group(1) == "removed" else add)[m.group(2)] = n
+        if not (rem or add):
+            continue
+        reworked = [k for k in rem if k in add]
+        gone = [k for k in rem if k not in add]
+        new = [k for k in add if k not in rem]
+        bits = []
+        if gone:
+            bits.append(f"removed: {', '.join(gone[:8])}")
+        if new:
+            bits.append(f"added: {', '.join(new[:8])}")
+        if reworked:
+            bits.append(f"requirements changed: {', '.join(reworked[:8])}")
+        if len(rem) + len(add) >= 2:
+            hl.append(f"🔧 {subj.lstrip('▄ ')}: modifications — " + "; ".join(bits))
     for unit, skins in skin_unlock_notes(files).items():
         costs = {c for _, c in skins if c is not None}
         if len(costs) == 1:                                  # one price for all: say it once

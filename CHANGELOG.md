@@ -2,6 +2,12 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.5] - 2026-12-08
+
+### Added
+- **Weapons rebalanced** highlight: weapons with the same change (lock mode, ranges, launch angles, guidance timings…) are grouped on one line.
+- **Modification changes** highlight per vehicle: removed / added / requirements changed (cockpit instruments are ignored).
+
 ## [1.5.4] - 2026-12-08
 
 ### Changed
