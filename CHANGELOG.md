@@ -2,6 +2,14 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.8] - 2026-12-08
+
+### Added
+- **Economy summary** highlight: number of vehicles touched and the trend of each price (repair cost AB / RB / SB, purchase cost…).
+
+### Changed
+- Weapons and modifications in the highlights show their in-game names (from `units_weaponry.csv` / `units_modifications.csv`) instead of raw ids.
+
 ## [1.5.7] - 2026-12-08
 
 ### Added

@@ -333,7 +333,7 @@ class WeaponsAndMods(unittest.TestCase):
                "Weapon: aksu_74": ["gun_offset_up: -0.01 → -0.06"]}
         hl = [h for h in self._hl(out) if h.startswith("🚀")]
         self.assertEqual(len(hl), 1)
-        self.assertIn("il_python_5, us_aim9x", hl[0])
+        self.assertIn("{{w:il_python_5}}, {{w:us_aim9x}}", hl[0])
         self.assertNotIn("aksu_74", hl[0])
 
     def test_modification_changes_per_vehicle(self):
@@ -342,10 +342,21 @@ class WeaponsAndMods(unittest.TestCase):
                           "removed throttle"]}
         hl = [h for h in self._hl(out) if h.startswith("🔧")]
         self.assertEqual(len(hl), 1)
-        self.assertIn("removed: a", hl[0])
-        self.assertIn("added: b", hl[0])
-        self.assertIn("requirements changed: c", hl[0])
+        self.assertIn("removed: {{m:a}}", hl[0])
+        self.assertIn("added: {{m:b}}", hl[0])
+        self.assertIn("requirements changed: {{m:c}}", hl[0])
         self.assertNotIn("throttle", hl[0])
+
+
+class Economy(unittest.TestCase):
+    def test_summary_counts_and_averages(self):
+        out = {"A": ["economy: repair cost AB 100 → 110, repair cost RB 200 → 190"],
+               "B": ["economy: repair cost AB 100 → 120"]}
+        hl = [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith("💰")]
+        self.assertEqual(len(hl), 1)
+        self.assertIn("2 vehicles", hl[0])
+        self.assertIn("repair cost AB: 2↑ 0↓ (avg +15.0%)", hl[0])
+        self.assertIn("repair cost RB: 0↑ 1↓", hl[0])
 
 
 class I18n(unittest.TestCase):

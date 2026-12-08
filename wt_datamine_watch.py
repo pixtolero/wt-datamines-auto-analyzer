@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.7"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.8"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -2983,6 +2983,24 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         for p_ in decal_imgs:
             if shown.search(p_):
                 img_out.append(f"decal {Path(p_).stem}|{p_}")
+    # Economy summary: how many vehicles, and which way each price moved
+    trend: dict = {}
+    n_econ = 0
+    for subj, notes in out.items():
+        for n in notes:
+            if n.startswith("economy: "):
+                n_econ += 1
+                for part in n[9:].split(", "):
+                    m = re.match(r"^(.*?) (-?[\d.]+) → (-?[\d.]+)$", part)
+                    if m and float(m.group(2)):
+                        a, b = float(m.group(2)), float(m.group(3))
+                        trend.setdefault(m.group(1), []).append((b - a) / a * 100)
+    if n_econ:
+        bits = []
+        for lab, ch in trend.items():
+            up, down = sum(c > 0 for c in ch), sum(c < 0 for c in ch)
+            bits.append(f"{lab}: {up}↑ {down}↓ (avg {sum(ch) / len(ch):+.1f}%)")
+        hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]))
     # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
     wkey = re.compile(r"^(lockMode|rangeBand\d|rangeMax|rangeMin|launchAngleMax|timeToGain\d|timeTableCorrection|"
                       r"time|timeFire|speed|mass|maxDistance|reloadTime|bulletCount|dragCx|endSpeed|minDist)\b")
@@ -2995,7 +3013,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         if keep:
             wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
     if wgroups:
-        items = [f"{', '.join(dict.fromkeys(names))}: {changes}" for changes, names in wgroups.items()]
+        items = [f"{', '.join('{{w:' + n + '}}' for n in dict.fromkeys(names))}: {changes}" for changes, names in wgroups.items()]
         hl.append("🚀 Weapons rebalanced: " + "; ".join(items[:12]))
     # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
     for subj, notes in out.items():
@@ -3013,11 +3031,11 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         new = [k for k in add if k not in rem]
         bits = []
         if gone:
-            bits.append(f"removed: {', '.join(gone[:8])}")
+            bits.append("removed: " + ", ".join("{{m:" + k + "}}" for k in gone[:8]))
         if new:
-            bits.append(f"added: {', '.join(new[:8])}")
+            bits.append("added: " + ", ".join("{{m:" + k + "}}" for k in new[:8]))
         if reworked:
-            bits.append(f"requirements changed: {', '.join(reworked[:8])}")
+            bits.append("requirements changed: " + ", ".join("{{m:" + k + "}}" for k in reworked[:8]))
         if len(rem) + len(add) >= 2:
             hl.append(f"🔧 {subj.lstrip('▄ ')}: modifications — " + "; ".join(bits))
     for unit, skins in skin_unlock_notes(files).items():
@@ -3471,7 +3489,15 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
             ph.update(re.findall(r"\{\{([^}]+)\}\}", txt))
     if ph and resolve_names:
         have = {k: v for k, v in names.items() if k in ph}
-        have.update(unit_display_names(sorted(ph - set(have)), sha))
+        extra = {x for x in ph if x[:2] in ("w:", "m:")}
+        have.update(unit_display_names(sorted(ph - set(have) - extra), sha))
+        for pre, csvs, cand in (("w:", ("units_weaponry.csv",), lambda i: [i, f"{i}_sam", f"{i}_missile", f"weapons/{i}/short", f"weapons/{i}"]),
+                                ("m:", ("units_weaponry.csv", "units_modifications.csv"), lambda i: [f"modification/{i}", i])):
+            ids = sorted(x[2:] for x in extra if x.startswith(pre))
+            for csv in csvs:
+                got = lang_names(sha, csv, {i: cand(i) for i in ids if pre + i not in have})
+                have.update({pre + i: t for i, t in got.items()})
+            have.update({pre + i: _pretty_id(i) for i in ids if pre + i not in have})
         names = {**names, **have}
     sub = lambda t: re.sub(r"\{\{([^}]+)\}\}", lambda m: names.get(m.group(1)) or m.group(1), t)
     renamed: dict = {}
