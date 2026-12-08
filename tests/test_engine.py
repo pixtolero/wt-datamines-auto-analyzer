@@ -359,6 +359,31 @@ class Economy(unittest.TestCase):
         self.assertIn("repair cost RB: 0↑ 1↓", hl[0])
 
 
+class NewHighlights(unittest.TestCase):
+    def _hl(self, out, icon):
+        return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]
+
+    def test_new_and_removed_loadouts(self):
+        out = {"Weapon preset: a_default": ["added file (36 lines)"], "Weapon preset: b_old": ["removed file (9 lines)"]}
+        self.assertIn("a_default", self._hl(out, "🧰 New")[0])
+        self.assertIn("b_old", self._hl(out, "🧰 Removed")[0])
+
+    def test_new_texts_card(self):
+        out = {"new control texts": ['"Increase MFD brightness"'], "new mission title text": ['"Christmas Cologne"\n    - long']}
+        hl = self._hl(out, "📝")[0]
+        self.assertIn("control: Increase MFD brightness", hl)
+        self.assertIn("mission title: Christmas Cologne", hl)
+        self.assertNotIn("long", hl)
+
+    def test_ammo_and_dedupe(self):
+        out = {"{{a}}": ["bullets: 30 → 48 (+60%)"], "{{b}}": ["bullets: 30 → 48 (+60%)"]}
+        hl = self._hl(out, "🔫")[0]
+        self.assertEqual(wt._dedupe_names(hl.replace("{{a}}", "F-35A").replace("{{b}}", "▄F-35A")),
+                         "🔫 Gun / ammo changes: F-35A: bullets: 30 → 48 (+60%)")
+        self.assertEqual(wt._dedupe_names("🖼️ New images: vehicle art (3 files each: icon): X, X, Y"),
+                         "🖼️ New images: vehicle art (3 files each: icon): X, Y")
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()

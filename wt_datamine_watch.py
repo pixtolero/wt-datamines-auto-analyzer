@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.8"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.9"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -3001,9 +3001,45 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             up, down = sum(c > 0 for c in ch), sum(c < 0 for c in ch)
             bits.append(f"{lab}: {up}↑ {down}↓ (avg {sum(ch) / len(ch):+.1f}%)")
         hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]))
+    # New / removed loadouts (weapon presets) and new weapons
+    for pre, label in (("Weapon preset: ", "loadout"), ("Weapon: ", "weapon")):
+        for verb, mark in (("added file", "New"), ("removed file", "Removed")):
+            ids = []
+            for subj, notes in out.items():
+                if subj.startswith(pre) and any(n.startswith(verb) for n in notes):
+                    ids += [re.sub(r"^" + pre, "", x.strip()) for x in subj.split(", ")]
+            if ids:
+                ids = [i for i in dict.fromkeys(ids) if "adapter" not in i]
+                if not ids:
+                    continue
+                shown = ", ".join(("{{w:%s}}" % i) if label == "weapon" else i for i in ids[:10])
+                hl.append(f"🧰 {mark} {label}{'s' if len(ids) > 1 else ''}: {shown}" + (f" (+{len(ids) - 10})" if len(ids) > 10 else ""))
+    # Ammunition / gun tweaks on vehicles (ground, naval)
+    ammo: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
+            continue
+        keep = [n for n in notes if re.match(r"^(bullets|reloadTime|shotFreq|recoilMultiplier|bulletsCluster)\b", n)][:3]
+        if keep:
+            ammo.setdefault("; ".join(keep), []).append(subj)
+    if ammo:
+        hl.append("🔫 Gun / ammo changes: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in ammo.items())[:900])
+    # New texts: controls, menus, missions, events…
+    txt_bits = []
+    for k, notes in out.items():
+        m = re.match(r"^new (.+?) texts?$", k)
+        if m and m.group(1) not in ("decal", "title", "medal"):
+            items = [n.split("\n")[0].strip().strip('"') for n in notes if n.startswith('"') and len(n.split("\n")[0]) < 60]
+            if items:
+                head = ", ".join(items[:6]) + (f" (+{len(items) - 6})" if len(items) > 6 else "")
+                txt_bits.append(f"{m.group(1)}: {head}")
+        elif k.endswith(" text changes") and notes:
+            txt_bits.append("renamed: " + ", ".join(n.replace('"', "") for n in notes[:4] if "->" in n))
+    if txt_bits:
+        hl.append("📝 New texts: " + "; ".join(txt_bits))
     # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
     wkey = re.compile(r"^(lockMode|rangeBand\d|rangeMax|rangeMin|launchAngleMax|timeToGain\d|timeTableCorrection|"
-                      r"time|timeFire|speed|mass|maxDistance|reloadTime|bulletCount|dragCx|endSpeed|minDist)\b")
+                      r"time|timeFire|speed|mass|maxDistance|reloadTime|bulletCount|dragCx|endSpeed|minDist|recoilMultiplier|shotFreq)\b")
     wgroups: dict = {}
     for subj, notes in out.items():
         if not subj.startswith("Weapon: "):
@@ -3225,6 +3261,37 @@ def revert_note(files: list, sha: str, parent_sha: str | None) -> list:
         lines.append(f"  - not part of the revert ({len(other)}): " + ", ".join(short[:8])
                      + (f", … (+{len(short) - 8})" if len(short) > 8 else ""))
     return lines
+
+
+def _dedupe_names(line: str) -> str:
+    """Two ids can share one display name ("F-35A, F-35A"): keep each name once in the image / weapon cards."""
+    def uniq(txt):
+        seen, out = set(), []
+        for t in txt.split(", "):
+            if t not in seen:
+                seen.add(t)
+                out.append(t)
+        return ", ".join(out)
+    if line.startswith("🖼️"):
+        return "; ".join(
+            (lambda h, sep, b: h + sep + uniq(b))(*it.rpartition(": ")) if "vehicle art" in it or it.startswith("🖼️ New vehicle art") else it
+            for it in line.split("; "))
+    if line.startswith("🚀"):
+        return "; ".join((lambda n, sep, rest: uniq(n) + sep + rest)(*it.partition(": ")) if i else
+                         (lambda h, sep, rest: h + sep + (lambda n2, s2, r2: uniq(n2) + s2 + r2)(*rest.partition(": ")))(*it.partition(": "))
+                         for i, it in enumerate(line.split("; ")))
+    if line.startswith("🔫"):
+        groups: dict = {}
+        for it in line[len("🔫 Gun / ammo changes: "):].split("; "):
+            names, sep, change = it.partition(": ")
+            if not sep or names.startswith(("bullets", "reloadTime", "shotFreq", "recoilMultiplier")):
+                continue
+            for nm in names.split(", "):
+                nm = re.sub(r"^[^\w({\[_]+", "", nm)
+                if nm not in groups.setdefault(change, []):
+                    groups[change].append(nm)
+        return "🔫 Gun / ammo changes: " + "; ".join(f"{', '.join(v)}: {k}" for k, v in groups.items())
+    return line
 
 
 def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: str | None = None) -> dict:
@@ -3507,6 +3574,8 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
         # in-game name decorations (◊ ▄ ◄ ☢ …) mark variants of the same vehicle: drop them
         clean = re.sub(r"^[^\w({\[_]+", "", sub(subj)) or sub(subj)
         renamed.setdefault(clean, []).extend((sub_hl if subj in ("__highlights__", "__images__") else sub)(n) for n in notes)
+        if subj == "__highlights__":
+            renamed[clean] = [_dedupe_names(n) for n in renamed[clean]]
     out = {k: list(dict.fromkeys(v)) for k, v in renamed.items()}
     if len(code_files) <= 3:
         for base_, patch_ in code_files:

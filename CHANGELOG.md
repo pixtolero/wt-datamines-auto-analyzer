@@ -2,6 +2,14 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.9] - 2026-12-08
+
+### Added
+- Highlights: **new / removed loadouts**, **new weapons**, **gun / ammo changes** (ammo count, recoil…) and a **New texts** card (controls, menus, missions, submarine maps, renames).
+
+### Changed
+- Vehicle art and gun cards list each display name once, without variant decorations.
+
 ## [1.5.8] - 2026-12-08
 
 ### Added

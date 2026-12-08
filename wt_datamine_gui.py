@@ -37,6 +37,7 @@ APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
     "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>New loadouts / weapons / texts and gun-ammo changes as highlights</li>"
     "<li>Economy summary; weapons and modifications shown by their in-game names</li>"
     "<li>Export: save all highlights as a PNG file, clearer export errors</li>"
     "<li>New colour icon; image export redrawn (fixes the empty image)</li>"
@@ -943,7 +944,7 @@ def parse_new_vehicles(lines: list) -> list:
 
 
 HL_CLASSES = (("🆕", "hl-new"), ("📈", "hl-br"), ("🎉", "hl-event"), ("🎨", "hl-art"), ("🏷", "hl-art"),
-              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"), ("🚂", "hl-new"), ("🧩", "hl-new"), ("🚀", "hl-snd"), ("💰", "hl-pre"), ("🔧", "hl-pre"), ("🪖", "hl-new"))
+              ("🏅", "hl-art"), ("🎁", "hl-art"), ("🏆", "hl-art"), ("🖼", "hl-img"), ("🔊", "hl-snd"), ("🛒", "hl-pre"), ("🚂", "hl-new"), ("🧩", "hl-new"), ("🚀", "hl-snd"), ("🧰", "hl-pre"), ("🔫", "hl-snd"), ("📝", "hl-event"), ("💰", "hl-pre"), ("🔧", "hl-pre"), ("🪖", "hl-new"))
 
 
 def hl_class(line: str) -> str:
