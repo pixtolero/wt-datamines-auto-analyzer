@@ -38,6 +38,7 @@ class Highlights(unittest.TestCase):
         unusual = next(l for l in hl if l.startswith("🚂"))
         self.assertIn("ussr_aero_nkl_26", unusual)
         self.assertTrue(any(l.startswith("🪖") for l in hl))
+        self.assertFalse(any("UI scripts" in l for l in hl))        # UI reworks are not highlights
         imgs = d["__images__"]
         self.assertTrue(imgs and all(e.split("|", 1)[1].endswith(".png") for e in imgs))
         self.assertNotIn("__images__", wt.format_detail_markdown(d, None, full=True))
@@ -139,6 +140,44 @@ class DiscordLimits(unittest.TestCase):
         sections = [(f"🔬 s{i}", 1, ["x"]) for i in range(500)]
         msgs = wt.discord_messages(COMMIT, sections, "t")
         self.assertLess(len(msgs[0][0]["description"]), 200)
+
+
+class SoundStudio(unittest.TestCase):
+    OLD = {"banks": {"presets": {"master": {"a": {"async": True}}}}, "speechSound": {"targetEvents": {"T-72": "T72", "Tiger": "tiger"}},
+           "misc": {"treeDist": 50.0}}
+    NEW = {"banks": {"presets": {"master": {"a": {"async": True}, "showroom": {"async": True}}}},
+           "speechSound": {"targetEvents": {"*_t_72*": "T72", "*_tiger_*": "tiger"}},
+           "misc": {"treeDist": 60.0, "occlusion": False},
+           "engine_x": {"effects": {"path": "aircraft/engines", "eventStart": "engine_start"},
+                        "outside": {"eventBack": "engine_x"}},
+           "flag": True}
+
+    def test_structural_diff_lists_everything(self):
+        lines = wt.sound_studio_diff(self.OLD, self.NEW)
+        text = "\n".join(lines)
+        self.assertIn("1 new sound definition in sound_studio.blkx: engine_x (path: aircraft/engines, events: engine_start, engine_x)", text)
+        self.assertIn("1 new sound setting in sound_studio.blkx: flag = true", text)
+        self.assertIn("+ presets › master › showroom", text)
+        self.assertIn("treeDist: 50.0 → 60.0", text)
+        self.assertIn("+ occlusion = false", text)
+        self.assertIn("− targetEvents › T-72, Tiger", text)
+        self.assertIn("+ targetEvents › *_t_72* = T72, *_tiger_* = tiger", text)
+
+    def test_lines_survive_split_highlight(self):
+        for line in wt.sound_studio_diff(self.OLD, self.NEW):
+            icon, head, items = wt.split_highlight(line)
+            self.assertEqual(icon, "🔊")
+            self.assertTrue(items)
+        only_one = [l for l in wt.sound_studio_diff({"a": {}}, {"a": {}, "b": {"path": "p", "event": "e1"}})][0]
+        self.assertEqual(len(wt.split_highlight(only_one)[2]), 1)     # the commas inside stay in one item
+
+    def test_sound_notes_work_without_a_patch(self):
+        old, new = self.OLD, self.NEW
+        wt.fetch_raw_json = lambda ref, path: old if ref == "p" else new
+        files = [{"path": "aces.vromfs.bin_u/config/sound_studio.blkx", "status": "modified", "changes": 99}]
+        lines = wt.sound_notes(files, "s", "p")
+        self.assertTrue(any("engine_x" in l for l in lines))
+        self.assertEqual(wt.sound_notes(files), [])                    # no patch, no sha: nothing to read
 
 
 class Versions(unittest.TestCase):

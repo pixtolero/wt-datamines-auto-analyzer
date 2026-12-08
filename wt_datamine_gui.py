@@ -36,7 +36,10 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Notifications for game version changes.</p><ul>"
+    "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>Much more detailed sound highlights (sound_studio.blkx compared structurally)</li>"
+    "<li>UI script reworks are no longer highlights</li>"
+    "<li>Notifications for game version changes</li>"
     "<li>Notified when Dev, WiP live or Regular live changes (Discord: live versions)</li>"
     "<li>Discord test message, export of all the highlights, clearer network errors</li>"
     "<li>Preferences: send a test message to the Discord webhook</li>"

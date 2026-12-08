@@ -2,6 +2,12 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.2] - 2026-12-07
+
+### Changed
+- **Sound highlights are much more detailed**: `sound_studio.blkx` is now compared structurally (both versions are read, so it also works when GitHub sends no diff). Every new / removed sound definition is listed with its path and events, new / removed settings too, and every changed value inside the existing sections (`misc_effects`, `speechSound`, banks…), with additions and removals grouped per section.
+- "UI scripts reworked" (reactivegui `.nut` / `.das` changes) is no longer a highlight: it was noise. The files still appear in the detailed sections and in the search.
+
 ## [1.5.1] - 2026-12-07
 
 ### Added

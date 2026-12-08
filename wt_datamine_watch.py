@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.1"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.2"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -2589,15 +2589,107 @@ _IMG_EXT_RE = re.compile(r"\.(png|jpe?g|webp|svg|dds)$", re.I)
 _SND_KEY_RE = re.compile(r'^[-+](\s*)"(sfx\w*|sound\w*|\w*[Ss]ound\w*)": "([^"]*)",?$')
 
 
-def sound_notes(files: list) -> list:
+_SND_EVENT_KEY_RE = re.compile(r"^(?:event\w*|sfx\w*|sound\w*)$")
+
+
+def _snd_summary(node) -> str:
+    """"(path: aircraft/engines; events: a, b, +2)" for a sound definition (dict), "" when nothing to say."""
+    if not isinstance(node, dict):
+        return ""
+    path, events = None, []
+
+    def walk(n):
+        nonlocal path
+        for k, v in n.items():
+            if isinstance(v, dict):
+                walk(v)
+            elif isinstance(v, str) and v:
+                if k == "path" and path is None:
+                    path = v
+                elif _SND_EVENT_KEY_RE.match(k) and v not in events:
+                    events.append(v)
+    walk(node)
+    parts = []
+    if path:
+        parts.append(f"path: {path}")
+    if events:
+        parts.append("events: " + ", ".join(events[:4]) + (f", +{len(events) - 4}" if len(events) > 4 else ""))
+    return f" ({'; '.join(parts)})" if parts else ""
+
+
+def _snd_val(v) -> str:
+    return json.dumps(v, ensure_ascii=False, separators=(",", ":")) if isinstance(v, (list, dict, bool)) else str(v)
+
+
+def _snd_join(items: list) -> str:
+    """Items joined with "; " (a lone item gets a trailing "; " so that split_highlight keeps its commas)."""
+    return "; ".join(items) + ("; " if len(items) == 1 else "")
+
+
+def _snd_changes(old, new, trail: tuple = ()) -> list:
+    """Item lines for what differs between two sound_studio nodes (recursive, in file order). Entries that
+    were added / removed under the same parent are grouped in one item."""
+    items: list = []
+    where = " › ".join(trail)
+    pre = f"{where} › " if where else ""
+    gone = [k for k in old if k not in new]
+    came = [k for k in new if k not in old]
+    if gone:
+        items.append(f"− {pre}" + ", ".join(f"{k}{_snd_summary(old[k])}".replace("; ", ", ") for k in gone))
+    if came:
+        items.append(f"+ {pre}" + ", ".join(
+            (f"{k}{_snd_summary(new[k])}" if isinstance(new[k], dict) else f"{k} = {_snd_val(new[k])}")
+            .replace("; ", ", ") for k in came))
+    for k in old:
+        if k in new and old[k] != new[k]:
+            if isinstance(old[k], dict) and isinstance(new[k], dict):
+                items.extend(_snd_changes(old[k], new[k], trail + (k,)))
+            else:
+                items.append(f"{pre}{k}: {_snd_val(old[k])} → {_snd_val(new[k])}".replace("; ", ", "))
+    return items
+
+
+def sound_studio_diff(old: dict, new: dict) -> list:
+    """🔊 lines describing sound_studio.blkx between two versions: new / removed sound definitions with their
+    path and events, new / removed settings, then every change inside the sections that exist on both sides."""
+    hl: list = []
+    for word, src, other in (("new", new, old), ("removed", old, new)):
+        defs = [k for k in src if k not in other and isinstance(src[k], dict)]
+        sets = [k for k in src if k not in other and not isinstance(src[k], dict)]
+        if defs:
+            hl.append(f"🔊 {len(defs)} {word} sound definition{'s' if len(defs) > 1 else ''} in sound_studio.blkx: "
+                      + _snd_join([f"{k}{_snd_summary(src[k])}".replace("; ", ", ") for k in defs]))
+        if sets:
+            hl.append(f"🔊 {len(sets)} {word} sound setting{'s' if len(sets) > 1 else ''} in sound_studio.blkx: "
+                      + _snd_join([f"{k} = {_snd_val(src[k])}" for k in sets]))
+    for k in old:
+        if k in new and old[k] != new[k]:
+            if isinstance(old[k], dict) and isinstance(new[k], dict):
+                items = _snd_changes(old[k], new[k])
+            else:
+                items = [f"{_snd_val(old[k])} → {_snd_val(new[k])}"]
+            if items:
+                hl.append(f"🔊 {k} in sound_studio.blkx ({len(items)} change{'s' if len(items) > 1 else ''}): "
+                          + _snd_join(items))
+    return hl
+
+
+def sound_notes(files: list, sha: str | None = None, parent_sha: str | None = None) -> list:
     """🔊 lines: new / removed entries and bank assets in sound_studio.blkx, plus sound path / event
-    changes (sfxPathStudio, sound_pathStudio, sfxEvent, sound…) in every other file."""
+    changes (sfxPathStudio, sound_pathStudio, sfxEvent, sound…) in every other file. With sha and parent_sha,
+    sound_studio.blkx is compared structurally (both versions are downloaded): every added, removed and
+    changed value is listed; without them the patch is parsed instead."""
     hl: list = []
     for f in files:
         patch = f.get("patch") or ""
+        base = Path(f["path"]).name
+        if base == "sound_studio.blkx" and sha and parent_sha and f.get("status") == "modified":
+            old, new = fetch_raw_json(parent_sha, f["path"]), fetch_raw_json(sha, f["path"])
+            if isinstance(old, dict) and isinstance(new, dict):          # works even when GitHub sent no patch
+                hl.extend(sound_studio_diff(old, new))
+                continue
         if not patch or not f["path"].endswith(".blkx"):
             continue
-        base = Path(f["path"]).name
         if base == "sound_studio.blkx":
             for sign, word in (("+", "new"), ("-", "removed")):
                 stack, found = [], []
@@ -2727,7 +2819,8 @@ def preorder_notes(lang_items: list) -> list:
 
 
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
-                     unlock_ids: dict, out: dict, img_out: list | None = None) -> list:
+                     unlock_ids: dict, out: dict, img_out: list | None = None,
+                     sound_lines: list | None = None) -> list:
     """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
     events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
     Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
@@ -2822,19 +2915,10 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         for p_ in decal_imgs:
             if shown.search(p_):
                 img_out.append(f"decal {Path(p_).stem}|{p_}")
-    ui: dict = {}
-    for f in files:
-        m = re.match(r"^gui\.vromfs\.bin_u/reactivegui/(?:[\w/]+/)?(\w+)\.(?:nut|das)$", f["path"])
-        if m:
-            ui[m.group(1)] = ui.get(m.group(1), 0) + (f.get("additions") or 0) + (f.get("deletions") or 0)
-    big = {k: v for k, v in ui.items() if v >= 40}
-    if sum(big.values()) >= 100:
-        hl.append("🖥️ UI scripts reworked: " + ", ".join(sorted(big, key=big.get, reverse=True))
-                  + f" ({sum(big.values())} lines changed)")
     for n_ in out.get("Missions", []):
         if "join-in-progress" in n_:
             hl.append("🗺️ Mission: " + _one_line(n_, 400))
-    hl.extend(sound_notes(files))
+    hl.extend(sound_lines if sound_lines is not None else sound_notes(files))
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
         hl.append("🏆 New trophy: " + ", ".join(t))
@@ -3257,7 +3341,8 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
         if f["path"].endswith("char.vromfs.bin_u/config/unlocks.blkx") and f.get("patch"):
             unlock_ids.update(added_unlock_ids(f["patch"]))
     hl_imgs: list = []
-    hl = build_highlights(files, new_only, gone_only, br_rep, lang_items, unlock_ids, out, hl_imgs)
+    snd_lines = sound_notes(files, sha, parent_sha) if resolve_names and parent_sha else None
+    hl = build_highlights(files, new_only, gone_only, br_rep, lang_items, unlock_ids, out, hl_imgs, snd_lines)
     if hl:
         out = {"__highlights__": hl, **out}
         if hl_imgs:
