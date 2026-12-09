@@ -35,50 +35,14 @@ except Exception:                       # the tray icon is optional
 APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
-RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "<p>Fewer, more relevant highlights.</p><ul>"
-    "<li>Missions, aircraft features and reworked vehicles as highlights</li>"
-    "<li>Tech tree tier moves, loadout changes and updated art as highlights</li>"
-    "<li>Discord: send the highlights as a PNG image instead of embeds (Preferences)</li>"
-    "<li>Update check, GitHub token, notification categories, commit history kept between sessions</li>"
-    "<li>New loadouts / weapons / texts and gun-ammo changes as highlights</li>"
-    "<li>Economy summary; weapons and modifications shown by their in-game names</li>"
-    "<li>Export: save all highlights as a PNG file, clearer export errors</li>"
-    "<li>New colour icon; image export redrawn (fixes the empty image)</li>"
-    "<li>Weapons rebalanced and modification changes as highlights</li>"
-    "<li>All new images grouped in one highlight card</li>"
-    "<li>Camouflage unlocks with GE price, economy (repair cost) notes, weapons no longer hidden on big commits</li>"
-    "<li>Much more detailed sound highlights (sound_studio.blkx compared structurally)</li>"
-    "<li>UI script reworks are no longer highlights</li>"
-    "<li>Notifications for game version changes</li>"
-    "<li>Notified when Dev, WiP live or Regular live changes (Discord: live versions)</li>"
-    "<li>Discord test message, export of all the highlights, clearer network errors</li>"
-    "<li>Preferences: send a test message to the Discord webhook</li>"
-    "<li>Export all the highlights as Markdown or as one image</li>"
-    "<li>Retries on network failures and clear error messages</li>"
-    "<li>Export highlights, same Discord layout in every mode, translated progress</li>"
-    "<li>Copy a highlight as Markdown or as an image (menu on each card)</li>"
-    "<li>Discord normal mode: one coloured embed per category, no more Markdown file</li>"
-    "<li>Progress bar labels translated</li>"
-    "<li>Complete Discord highlights, monochrome tray icon, progress bar, smarter search</li>"
-    "<li>Discord &quot;highlights only&quot;: every highlight as text, one coloured embed per category, then the images (no Markdown file)</li>"
-    "<li>Monochrome system-tray icon that follows the panel colours</li>"
-    "<li>Progress bar while a commit is analysed</li>"
-    "<li>Search also matches the paths of changed files</li>"
-    "<li>Smaller highlight titles</li>"
-    "<li>Highlights list every vehicle, BR change, sound and unlock (no more &quot;+N more&quot;)</li>"
-    "<li>Images of the new vehicles, frames and decals shown in the highlights</li>"
-    "<li>Discord &quot;highlights only&quot; now attaches those images</li>"
-    "<li>Copy as Markdown and the Discord file hold the complete analysis</li>"
-    "<li>Search in the commit (Ctrl+F), every new vehicle of a major update found</li>"
-    "<li>Fix: new vehicles, BR changes and events are now found in huge commits "
-    "(shop, wpcost and unit texts are always read first)</li>"
-    "<li>All new vehicles listed with tier and BR, infantry on its own line</li>"
-    "<li>Unusual chassis (aerowagons&#8230;) and new vehicle models in the highlights</li>"
-    "<li>Nothing is cut any more: sections are shown in Part 1, Part 2&#8230; tabs</li>"
-    "<li>Colour-coded categories and +/&#8722;/&#8800; tags on every change</li>"
-    "<li>Discord: option to send only the highlights</li>"
-    "</ul>")
+RELEASE_NOTES = {   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
+    "en": "<p>Fewer, more relevant highlights.</p><ul><li>Highlights translated into the interface language (Discord too)</li><li>Search the other analysed commits (history kept between sessions)</li><li>Missions, aircraft features, reworked vehicles, tech tree moves and loadout changes</li><li>Discord: send the highlights as a PNG image instead of embeds</li><li>Update check, GitHub token, notification categories</li><li>Economy summary; weapons and modifications by their in-game names</li><li>Export all the highlights as Markdown, a clipboard image or a PNG file</li></ul>",
+    "fr": "<p>Des highlights moins nombreux et plus pertinents.</p><ul><li>Highlights traduits dans la langue de l'interface (Discord aussi)</li><li>Recherche dans les autres commits analysés (historique conservé entre les sessions)</li><li>Missions, caractéristiques d'avions, véhicules retravaillés, arbre technologique et chargements</li><li>Discord : envoi des highlights en image PNG au lieu des embeds</li><li>Vérification des mises à jour, jeton GitHub, catégories de notification</li><li>Synthèse de l'économie ; armes et modifications avec leurs noms en jeu</li><li>Export de tous les highlights en Markdown, image dans le presse-papiers ou fichier PNG</li></ul>",
+    "it": "<p>Highlight meno numerosi e più rilevanti.</p><ul><li>Highlight tradotti nella lingua dell'interfaccia (anche su Discord)</li><li>Ricerca negli altri commit analizzati (cronologia conservata tra le sessioni)</li><li>Missioni, caratteristiche degli aerei, veicoli rielaborati, albero tecnologico e configurazioni</li><li>Discord: invio degli highlight come immagine PNG invece degli embed</li><li>Controllo aggiornamenti, token GitHub, categorie di notifica</li><li>Riepilogo dell'economia; armi e modifiche con i nomi del gioco</li><li>Esporta tutti gli highlight in Markdown, immagine negli appunti o file PNG</li></ul>",
+    "es": "<p>Highlights menos numerosos y más relevantes.</p><ul><li>Highlights traducidos al idioma de la interfaz (también en Discord)</li><li>Búsqueda en los demás commits analizados (historial conservado entre sesiones)</li><li>Misiones, características de aviones, vehículos reelaborados, árbol tecnológico y configuraciones</li><li>Discord: envío de los highlights como imagen PNG en lugar de embeds</li><li>Comprobación de actualizaciones, token de GitHub, categorías de notificación</li><li>Resumen de economía; armas y modificaciones con sus nombres del juego</li><li>Exporta todos los highlights como Markdown, imagen en el portapapeles o archivo PNG</li></ul>",
+    "ru": "<p>Меньше хайлайтов, но важнее.</p><ul><li>Хайлайты переведены на язык интерфейса (в Discord тоже)</li><li>Поиск по другим проанализированным коммитам (история сохраняется между сеансами)</li><li>Миссии, особенности самолётов, переработанная техника, дерево исследований и наборы вооружения</li><li>Discord: отправка хайлайтов картинкой PNG вместо эмбедов</li><li>Проверка обновлений, токен GitHub, категории уведомлений</li><li>Сводка по экономике; вооружение и модификации с игровыми названиями</li><li>Экспорт всех хайлайтов в Markdown, изображением в буфер или файлом PNG</li></ul>",
+    "de": "<p>Weniger, aber relevantere Highlights.</p><ul><li>Highlights in der Sprache der Oberfläche (auch auf Discord)</li><li>Suche in den anderen analysierten Commits (Verlauf bleibt zwischen Sitzungen erhalten)</li><li>Missionen, Flugzeugmerkmale, überarbeitete Fahrzeuge, Technologiebaum und Beladungen</li><li>Discord: Highlights als PNG-Bild statt Embeds senden</li><li>Update-Prüfung, GitHub-Token, Benachrichtigungskategorien</li><li>Wirtschaftsübersicht; Waffen und Modifikationen mit Spielnamen</li><li>Alle Highlights als Markdown, Zwischenablage-Bild oder PNG-Datei exportieren</li></ul>",
+}
 APP_URL = "https://github.com/pixtolero/wt-datamines-auto-analyzer"
 START_HIDDEN = False          # set by --background: start without showing the window
 LIST_DEPTH = 40
@@ -274,7 +238,7 @@ STRINGS = {
         "prefs_autostart_sub": "Starts in the background without opening the window",
         "bg_hint_title": "Still running in the background",
         "g_hl_images": 'Highlight images ({n})',
-        "search_tip": 'Search this commit (Ctrl+F)', "search_placeholder": 'Search sections, vehicles, values…', "search_results": '{n} match(es) in {m} section(s)', "search_none": 'No match', "search_files": '{n} changed file(s) match (paths)',
+        "search_tip": 'Search this commit (Ctrl+F)', "search_placeholder": 'Search sections, vehicles, values…', "search_results": '{n} match(es) in {m} section(s)', "search_none": 'No match', "search_files": '{n} changed file(s) match (paths)', "search_other": '{n} other commit(s) match',
         "prefs_hl_only": 'Highlights only', "prefs_hl_only_sub": 'Send only the highlights (new vehicles, BR changes, pre-orders…) as a short message; commits without highlights are not sent', "discord_no_hl": 'No highlight in this commit: nothing sent to Discord',
         "part": "Part {n}", "sections_range": "Sections {a}–{b} of {n}", "show_more": "Show {n} more",
         "tray_show": "Show window", "tray_check": "Check for new commits",
@@ -363,7 +327,7 @@ STRINGS = {
         "prefs_autostart_sub": "Démarre en arrière-plan sans ouvrir la fenêtre",
         "bg_hint_title": "Toujours actif en arrière-plan",
         "g_hl_images": 'Images des highlights ({n})',
-        "search_tip": 'Rechercher dans ce commit (Ctrl+F)', "search_placeholder": 'Rechercher une section, un véhicule, une valeur…', "search_results": '{n} résultat(s) dans {m} section(s)', "search_none": 'Aucun résultat', "search_files": '{n} fichier(s) modifié(s) correspondent (chemins)',
+        "search_tip": 'Rechercher dans ce commit (Ctrl+F)', "search_placeholder": 'Rechercher une section, un véhicule, une valeur…', "search_results": '{n} résultat(s) dans {m} section(s)', "search_none": 'Aucun résultat', "search_files": '{n} fichier(s) modifié(s) correspondent (chemins)', "search_other": '{n} autre(s) commit(s) correspondent',
         "prefs_hl_only": 'Highlights uniquement', "prefs_hl_only_sub": "N'envoyer que les highlights (nouveaux véhicules, changements de BR, pre-orders…) en message court ; les commits sans highlight ne sont pas envoyés", "discord_no_hl": 'Aucun highlight dans ce commit : rien envoyé sur Discord',
         "part": "Partie {n}", "sections_range": "Sections {a}–{b} sur {n}", "show_more": "Afficher {n} de plus",
         "tray_show": "Afficher la fenêtre", "tray_check": "Vérifier les nouveaux commits",
@@ -497,7 +461,7 @@ STRINGS = {
         "prefs_autostart_sub": "Si avvia in background senza aprire la finestra",
         "bg_hint_title": "Ancora attivo in background",
         "g_hl_images": 'Immagini degli highlight ({n})',
-        "search_tip": 'Cerca in questo commit (Ctrl+F)', "search_placeholder": 'Cerca sezioni, veicoli, valori…', "search_results": '{n} risultati in {m} sezioni', "search_none": 'Nessun risultato', "search_files": '{n} file modificati corrispondono (percorsi)',
+        "search_tip": 'Cerca in questo commit (Ctrl+F)', "search_placeholder": 'Cerca sezioni, veicoli, valori…', "search_results": '{n} risultati in {m} sezioni', "search_none": 'Nessun risultato', "search_files": '{n} file modificati corrispondono (percorsi)', "search_other": '{n} altri commit corrispondono',
         "prefs_hl_only": 'Solo highlight', "prefs_hl_only_sub": 'Invia solo gli highlight (nuovi veicoli, modifiche ai BR, preordini…) in un messaggio breve; i commit senza highlight non vengono inviati', "discord_no_hl": 'Nessun highlight in questo commit: nulla inviato a Discord',
         "part": "Parte {n}", "sections_range": "Sezioni {a}–{b} di {n}", "show_more": "Mostra altri {n}",
         "tray_show": "Mostra la finestra", "tray_check": "Controlla nuovi commit",
@@ -631,7 +595,7 @@ STRINGS = {
         "prefs_autostart_sub": "Se inicia en segundo plano sin abrir la ventana",
         "bg_hint_title": "Sigue activo en segundo plano",
         "g_hl_images": 'Imágenes de los destacados ({n})',
-        "search_tip": 'Buscar en este commit (Ctrl+F)', "search_placeholder": 'Buscar secciones, vehículos, valores…', "search_results": '{n} resultados en {m} secciones', "search_none": 'Sin resultados', "search_files": '{n} archivos modificados coinciden (rutas)',
+        "search_tip": 'Buscar en este commit (Ctrl+F)', "search_placeholder": 'Buscar secciones, vehículos, valores…', "search_results": '{n} resultados en {m} secciones', "search_none": 'Sin resultados', "search_files": '{n} archivos modificados coinciden (rutas)', "search_other": '{n} commits más coinciden',
         "prefs_hl_only": 'Solo destacados', "prefs_hl_only_sub": 'Envía solo los destacados (vehículos nuevos, cambios de BR, reservas…) en un mensaje corto; los commits sin destacados no se envían', "discord_no_hl": 'Ningún destacado en este commit: nada enviado a Discord',
         "part": "Parte {n}", "sections_range": "Secciones {a}–{b} de {n}", "show_more": "Mostrar {n} más",
         "tray_show": "Mostrar ventana", "tray_check": "Buscar nuevos commits",
@@ -765,7 +729,7 @@ STRINGS = {
         "prefs_autostart_sub": "Запускается в фоне, окно не открывается",
         "bg_hint_title": "Работает в фоне",
         "g_hl_images": 'Изображения главного ({n})',
-        "search_tip": 'Поиск в этом коммите (Ctrl+F)', "search_placeholder": 'Искать разделы, технику, значения…', "search_results": 'Совпадений: {n}, разделов: {m}', "search_none": 'Ничего не найдено', "search_files": 'Совпавших изменённых файлов: {n} (пути)',
+        "search_tip": 'Поиск в этом коммите (Ctrl+F)', "search_placeholder": 'Искать разделы, технику, значения…', "search_results": 'Совпадений: {n}, разделов: {m}', "search_none": 'Ничего не найдено', "search_files": 'Совпавших изменённых файлов: {n} (пути)', "search_other": 'Совпадений в других коммитах: {n}',
         "prefs_hl_only": 'Только главное', "prefs_hl_only_sub": 'Отправлять только главное (новая техника, изменения БР, предзаказы…) коротким сообщением; коммиты без главного не отправляются', "discord_no_hl": 'В этом коммите нет главного: в Discord ничего не отправлено',
         "part": "Часть {n}", "sections_range": "Разделы {a}–{b} из {n}", "show_more": "Показать ещё {n}",
         "tray_show": "Показать окно", "tray_check": "Проверить новые коммиты",
@@ -899,7 +863,7 @@ STRINGS = {
         "prefs_autostart_sub": "Startet im Hintergrund, ohne das Fenster zu öffnen",
         "bg_hint_title": "Läuft weiter im Hintergrund",
         "g_hl_images": 'Highlight-Bilder ({n})',
-        "search_tip": 'In diesem Commit suchen (Ctrl+F)', "search_placeholder": 'Abschnitte, Fahrzeuge, Werte suchen…', "search_results": '{n} Treffer in {m} Abschnitten', "search_none": 'Keine Treffer', "search_files": '{n} geänderte Dateien passen (Pfade)',
+        "search_tip": 'In diesem Commit suchen (Ctrl+F)', "search_placeholder": 'Abschnitte, Fahrzeuge, Werte suchen…', "search_results": '{n} Treffer in {m} Abschnitten', "search_none": 'Keine Treffer', "search_files": '{n} geänderte Dateien passen (Pfade)', "search_other": '{n} weitere Commits passen',
         "prefs_hl_only": 'Nur Highlights', "prefs_hl_only_sub": 'Nur die Highlights (neue Fahrzeuge, BR-Änderungen, Vorbestellungen…) als kurze Nachricht senden; Commits ohne Highlights werden nicht gesendet', "discord_no_hl": 'Keine Highlights in diesem Commit: nichts an Discord gesendet',
         "part": "Teil {n}", "sections_range": "Abschnitte {a}–{b} von {n}", "show_more": "{n} weitere anzeigen",
         "tray_show": "Fenster anzeigen", "tray_check": "Nach neuen Commits suchen",
@@ -945,6 +909,7 @@ def save_config(cfg: dict) -> None:
 _lang = load_config().get("lang", "en")
 if _lang not in STRINGS:
     _lang = "en"
+wt.UI_LANG = _lang
 
 # Settings saved by the GUI win over the environment (the CLI keeps using the environment)
 ENV_WEBHOOK = wt.DISCORD_WEBHOOK_URL
@@ -1074,6 +1039,7 @@ _SPLIT_COMMA = re.compile(r",\s+(?![^()]*\))")          # commas that are not in
 def hl_parts(line: str):
     """Split a highlight line ("🆕 Name (country): tier 5, BR 9.0 — note") into
     (icon, headline, [detail items]) so it can be shown as a title plus a bullet list."""
+    line = wt.localize_highlight(line, _lang)
     icon, _, rest = line.partition(" ")
     if not rest:
         return "•", line, []
@@ -1799,7 +1765,7 @@ class Window(Adw.ApplicationWindow):
         for g in list(getattr(self, "_groups", [])):
             self.page.remove(g)
         self._groups = []
-        self._files_group = None
+        self._files_group = self._other_group = None
         if res["version_only"]:
             g = Adw.PreferencesGroup(title=tr("g_version"))
             g.add(Adw.ActionRow(title=tr("version_only_title"),
@@ -1953,6 +1919,40 @@ class Window(Adw.ApplicationWindow):
         if render:
             render(q)
         self._files_hits(q)
+        self._other_hits(q)
+
+    def _other_hits(self, q: str):
+        """Other analysed commits (kept between sessions) that match the query; click to open one."""
+        old = getattr(self, "_other_group", None)
+        if old is not None:
+            self.page.remove(old)
+            if old in self._groups:
+                self._groups.remove(old)
+            self._other_group = None
+        if len(q) < 3:
+            return
+        cur = self.current["commit"]["sha"] if self.current else None
+        hits = wt.search_history(self.cache, q, exclude=cur)
+        if not hits:
+            return
+        g = Adw.PreferencesGroup(title=tr("search_other", n=len(hits)))
+        for h in hits:
+            r = Adw.ActionRow(title=GLib.markup_escape_text(h["title"]),
+                              subtitle=hilite(" · ".join(h["snippets"]), q))
+            r.set_title_lines(1)
+            r.set_subtitle_lines(3)
+            r.set_activatable(True)
+            r.add_suffix(Gtk.Label(label=h["date"][:10], css_classes=["dim-label"]))
+            r.connect("activated", lambda _r, s=h["sha"]: self._open_commit(s))
+            g.add(r)
+        self._other_group = g
+        self._add_group(g)
+
+    def _open_commit(self, sha: str):
+        row = self.rows.get(sha)
+        if row:
+            self.search_entry.set_text("")
+            self.listbox.select_row(row)
 
     def _files_hits(self, q: str):
         """The analysis only describes what it could diff; a name such as "leclerc" may only occur in the
@@ -2578,6 +2578,7 @@ class Window(Adw.ApplicationWindow):
         if code == _lang:
             return
         _lang = code
+        wt.UI_LANG = code
         cfg = load_config()
         cfg["lang"] = code
         save_config(cfg)
@@ -2732,7 +2733,7 @@ class App(Adw.Application):
             comments=tr("about_comments"), website=APP_URL, issue_url=f"{APP_URL}/issues",
             license_type=Gtk.License.MIT_X11, copyright="© 2026 Pixtolero",
             developers=["Pixtolero https://github.com/pixtolero"],
-            release_notes_version=APP_VERSION, release_notes=RELEASE_NOTES)
+            release_notes_version=APP_VERSION, release_notes=RELEASE_NOTES.get(_lang, RELEASE_NOTES["en"]))
         about.add_link("War Thunder Datamine", "https://github.com/gszabi99/War-Thunder-Datamine")
         about.add_link("War-Thunder-Live-Version", "https://github.com/gszabi99/War-Thunder-Live-Version")
         about.add_acknowledgement_section(tr("about_thanks"), [

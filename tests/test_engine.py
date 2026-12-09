@@ -593,3 +593,28 @@ class I18n(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TranslateAndSearch(unittest.TestCase):
+    def test_localize_highlight(self):
+        en = "💰 Economy"
+        self.assertEqual(wt.localize_highlight("🆕 New vehicles: X", "en"), "🆕 New vehicles: X")
+        for lang in ("fr", "de", "es", "it", "ru"):
+            out = wt.localize_highlight("🛠 Reworked vehicles: X", lang)
+            self.assertIsInstance(out, str)
+            self.assertIn("X", out)
+        self.assertEqual(en, wt.localize_highlight(en, "xx"))
+
+    def test_search_history(self):
+        cache = {
+            "a": {"commit": {"sha": "a", "message": "one", "date": "2026-01-01"},
+                  "details": {"__highlights__": ["🆕 Leclerc S2 added"], "Sec": ["x"]}, "files": []},
+            "b": {"commit": {"sha": "b", "message": "two", "date": "2026-02-01"},
+                  "details": {}, "files": [{"path": "aces/leclerc.blkx", "status": "modified"}]},
+            "c": {"commit": {"sha": "c", "message": "three", "date": "2026-03-01"},
+                  "details": {"__highlights__": ["nothing"]}, "files": []},
+        }
+        hits = wt.search_history(cache, "LECLERC")
+        self.assertEqual([h["sha"] for h in hits], ["b", "a"])
+        self.assertEqual(wt.search_history(cache, "leclerc", exclude="b")[0]["sha"], "a")
+        self.assertEqual(wt.search_history(cache, ""), [])

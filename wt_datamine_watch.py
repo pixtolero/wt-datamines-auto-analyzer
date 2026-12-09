@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.16"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.17"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -115,6 +115,160 @@ DISCORD_WEBHOOK_URL = os.getenv("DATAMINE_DISCORD_WEBHOOK_URL", "")
 # Send only the "Highlights" (compact embed, no file lists / images / full analysis) to the webhook.
 DISCORD_MAX_MESSAGES = 6                  # a normal-mode alert never floods the channel with more messages
 DISCORD_FILE_MAX = 8 * 1024 * 1024        # attachments stay well under Discord's file size limit
+UI_LANG = "en"                    # language of the person (set by the GUI): highlights are shown / posted in it
+
+# Fixed phrases of the highlights, English -> other languages. The analysis itself stays in English (stable for
+# categories, tests and exports); only what is DISPLAYED or posted is translated, longest phrase first.
+HL_TEXT = {
+    "fr": {
+        "Submarine switch (is_subs_play) removed from the missions: ": "Interrupteur sous-marins (is_subs_play) retiré des missions : ",
+        "Submarines spawn at periscope depth: ": "Les sous-marins apparaissent à l'immersion périscopique : ",
+        "BR penalties changed on ": "Pénalités de BR modifiées sur ", "Sound changed in ": "Son modifié dans ",
+        "Weapons rebalanced: ": "Armes rééquilibrées : ", "Reworked vehicles: ": "Véhicules retravaillés : ",
+        "Aircraft features: ": "Caractéristiques des avions : ", "Gun / ammo changes: ": "Armes / munitions modifiées : ",
+        "Loadout changes: ": "Chargements modifiés : ", "New loadouts: ": "Nouveaux chargements : ",
+        "Removed loadouts: ": "Chargements retirés : ", "New weapons: ": "Nouvelles armes : ",
+        "New infantry: ": "Nouvelle infanterie : ", "New event text: ": "Nouveau texte d'événement : ",
+        "New trophy: ": "Nouveau trophée : ", "New images: ": "Nouvelles images : ", "New texts: ": "Nouveaux textes : ",
+        "Tech tree: ": "Arbre technologique : ", "Economy: ": "Économie : ", "Mission: ": "Mission : ",
+        "Removed: ": "Retiré : ", "Unusual vehicle": "Véhicule inhabituel",
+        "updated vehicle art (tech tree / statcard)": "art de véhicule mis à jour (arbre / fiche)",
+        "vehicle art (": "art de véhicule (", "files each: icon / tech tree / statcard": "fichiers chacun : icône / arbre / fiche",
+        "file each": "fichier chacun", "profile frames: ": "cadres de profil : ", " frames ": " images ",
+        "modifications — removed: ": "modifications — retirées : ", "added: ": "ajoutées : ",
+        "requirements changed: ": "prérequis modifiés : ", "removed: ": "retirées : ",
+        "damage model": "modèle de dégâts", "optics / sensors": "optiques / capteurs",
+        "chassis / transmission": "châssis / transmission", "weapons / loadouts": "armes / chargements",
+        "automatic bay doors removed": "soutes automatiques retirées", " enabled": " activé", " disabled": " désactivé",
+        "targets removed": "objectifs retirés", " loadouts changed": " chargements modifiés",
+        " loadout changed": " chargement modifié", "weapons / pylons changed": "armes / pylônes modifiés",
+        "reworked (": "retravaillée (", "new camouflages for": "nouveaux camouflages pour",
+        "new camouflage for": "nouveau camouflage pour", " — free": " — gratuit", " — not sold for GE": " — non vendu en GE",
+        " GE each": " GE chacun", " vehicles changed": " véhicules modifiés", " vehicle changed": " véhicule modifié",
+        "tier ": "rang ", "release ": "sortie ", "premium: ": "premium : ", "avg ": "moy. ",
+    },
+    "it": {
+        "Submarine switch (is_subs_play) removed from the missions: ": "Interruttore sottomarini (is_subs_play) rimosso dalle missioni: ",
+        "Submarines spawn at periscope depth: ": "I sottomarini compaiono a quota periscopica: ",
+        "BR penalties changed on ": "Penalità di BR modificate su ", "Sound changed in ": "Suono modificato in ",
+        "Weapons rebalanced: ": "Armi ribilanciate: ", "Reworked vehicles: ": "Veicoli rielaborati: ",
+        "Aircraft features: ": "Caratteristiche degli aerei: ", "Gun / ammo changes: ": "Armi / munizioni modificate: ",
+        "Loadout changes: ": "Configurazioni modificate: ", "New loadouts: ": "Nuove configurazioni: ",
+        "Removed loadouts: ": "Configurazioni rimosse: ", "New weapons: ": "Nuove armi: ",
+        "New infantry: ": "Nuova fanteria: ", "New event text: ": "Nuovo testo evento: ",
+        "New trophy: ": "Nuovo trofeo: ", "New images: ": "Nuove immagini: ", "New texts: ": "Nuovi testi: ",
+        "Tech tree: ": "Albero tecnologico: ", "Economy: ": "Economia: ", "Mission: ": "Missione: ",
+        "Removed: ": "Rimosso: ", "Unusual vehicle": "Veicolo insolito",
+        "updated vehicle art (tech tree / statcard)": "grafica veicolo aggiornata (albero / scheda)",
+        "vehicle art (": "grafica veicolo (", "files each: icon / tech tree / statcard": "file ciascuno: icona / albero / scheda",
+        "file each": "file ciascuno", "profile frames: ": "cornici profilo: ", " frames ": " immagini ",
+        "modifications — removed: ": "modifiche — rimosse: ", "added: ": "aggiunte: ",
+        "requirements changed: ": "requisiti modificati: ", "removed: ": "rimosse: ",
+        "damage model": "modello di danno", "optics / sensors": "ottiche / sensori",
+        "chassis / transmission": "scafo / trasmissione", "weapons / loadouts": "armi / configurazioni",
+        "automatic bay doors removed": "portelli automatici rimossi", " enabled": " attivato", " disabled": " disattivato",
+        "targets removed": "obiettivi rimossi", " loadouts changed": " configurazioni modificate",
+        " loadout changed": " configurazione modificata", "weapons / pylons changed": "armi / piloni modificati",
+        "reworked (": "rielaborata (", "new camouflages for": "nuove mimetiche per",
+        "new camouflage for": "nuova mimetica per", " — free": " — gratis", " — not sold for GE": " — non in vendita in GE",
+        " GE each": " GE ciascuna", " vehicles changed": " veicoli modificati", " vehicle changed": " veicolo modificato",
+        "tier ": "rango ", "release ": "uscita ", "premium: ": "premium: ", "avg ": "media ",
+    },
+    "es": {
+        "Submarine switch (is_subs_play) removed from the missions: ": "Interruptor de submarinos (is_subs_play) eliminado de las misiones: ",
+        "Submarines spawn at periscope depth: ": "Los submarinos aparecen a profundidad de periscopio: ",
+        "BR penalties changed on ": "Penalizaciones de BR cambiadas en ", "Sound changed in ": "Sonido cambiado en ",
+        "Weapons rebalanced: ": "Armas reequilibradas: ", "Reworked vehicles: ": "Vehículos reelaborados: ",
+        "Aircraft features: ": "Características de los aviones: ", "Gun / ammo changes: ": "Armas / munición modificadas: ",
+        "Loadout changes: ": "Configuraciones modificadas: ", "New loadouts: ": "Nuevas configuraciones: ",
+        "Removed loadouts: ": "Configuraciones eliminadas: ", "New weapons: ": "Armas nuevas: ",
+        "New infantry: ": "Infantería nueva: ", "New event text: ": "Nuevo texto de evento: ",
+        "New trophy: ": "Nuevo trofeo: ", "New images: ": "Imágenes nuevas: ", "New texts: ": "Textos nuevos: ",
+        "Tech tree: ": "Árbol tecnológico: ", "Economy: ": "Economía: ", "Mission: ": "Misión: ",
+        "Removed: ": "Eliminado: ", "Unusual vehicle": "Vehículo inusual",
+        "updated vehicle art (tech tree / statcard)": "arte de vehículo actualizado (árbol / ficha)",
+        "vehicle art (": "arte de vehículo (", "files each: icon / tech tree / statcard": "archivos cada uno: icono / árbol / ficha",
+        "file each": "archivo cada uno", "profile frames: ": "marcos de perfil: ", " frames ": " imágenes ",
+        "modifications — removed: ": "modificaciones — eliminadas: ", "added: ": "añadidas: ",
+        "requirements changed: ": "requisitos cambiados: ", "removed: ": "eliminadas: ",
+        "damage model": "modelo de daños", "optics / sensors": "ópticas / sensores",
+        "chassis / transmission": "chasis / transmisión", "weapons / loadouts": "armas / configuraciones",
+        "automatic bay doors removed": "compuertas automáticas eliminadas", " enabled": " activado", " disabled": " desactivado",
+        "targets removed": "objetivos eliminados", " loadouts changed": " configuraciones modificadas",
+        " loadout changed": " configuración modificada", "weapons / pylons changed": "armas / pilones modificados",
+        "reworked (": "reelaborada (", "new camouflages for": "nuevos camuflajes para",
+        "new camouflage for": "nuevo camuflaje para", " — free": " — gratis", " — not sold for GE": " — no se vende en GE",
+        " GE each": " GE cada uno", " vehicles changed": " vehículos modificados", " vehicle changed": " vehículo modificado",
+        "tier ": "rango ", "release ": "salida ", "premium: ": "premium: ", "avg ": "media ",
+    },
+    "de": {
+        "Submarine switch (is_subs_play) removed from the missions: ": "U-Boot-Schalter (is_subs_play) aus den Missionen entfernt: ",
+        "Submarines spawn at periscope depth: ": "U-Boote erscheinen auf Sehrohrtiefe: ",
+        "BR penalties changed on ": "BR-Strafen geändert bei ", "Sound changed in ": "Sound geändert in ",
+        "Weapons rebalanced: ": "Waffen neu ausbalanciert: ", "Reworked vehicles: ": "Überarbeitete Fahrzeuge: ",
+        "Aircraft features: ": "Flugzeugmerkmale: ", "Gun / ammo changes: ": "Waffen- / Munitionsänderungen: ",
+        "Loadout changes: ": "Beladungsänderungen: ", "New loadouts: ": "Neue Beladungen: ",
+        "Removed loadouts: ": "Entfernte Beladungen: ", "New weapons: ": "Neue Waffen: ",
+        "New infantry: ": "Neue Infanterie: ", "New event text: ": "Neuer Eventtext: ",
+        "New trophy: ": "Neue Trophäe: ", "New images: ": "Neue Bilder: ", "New texts: ": "Neue Texte: ",
+        "Tech tree: ": "Technologiebaum: ", "Economy: ": "Wirtschaft: ", "Mission: ": "Mission: ",
+        "Removed: ": "Entfernt: ", "Unusual vehicle": "Ungewöhnliches Fahrzeug",
+        "updated vehicle art (tech tree / statcard)": "aktualisierte Fahrzeuggrafik (Baum / Karte)",
+        "vehicle art (": "Fahrzeuggrafik (", "files each: icon / tech tree / statcard": "Dateien je: Symbol / Baum / Karte",
+        "file each": "Datei je", "profile frames: ": "Profilrahmen: ", " frames ": " Bilder ",
+        "modifications — removed: ": "Modifikationen — entfernt: ", "added: ": "hinzugefügt: ",
+        "requirements changed: ": "Voraussetzungen geändert: ", "removed: ": "entfernt: ",
+        "damage model": "Schadensmodell", "optics / sensors": "Optik / Sensoren",
+        "chassis / transmission": "Fahrwerk / Getriebe", "weapons / loadouts": "Waffen / Beladungen",
+        "automatic bay doors removed": "automatische Bombenschachttüren entfernt", " enabled": " aktiviert", " disabled": " deaktiviert",
+        "targets removed": "Ziele entfernt", " loadouts changed": " Beladungen geändert",
+        " loadout changed": " Beladung geändert", "weapons / pylons changed": "Waffen / Pylonen geändert",
+        "reworked (": "überarbeitet (", "new camouflages for": "neue Tarnungen für",
+        "new camouflage for": "neue Tarnung für", " — free": " — kostenlos", " — not sold for GE": " — nicht für GE erhältlich",
+        " GE each": " GE je", " vehicles changed": " Fahrzeuge geändert", " vehicle changed": " Fahrzeug geändert",
+        "tier ": "Rang ", "release ": "Release ", "premium: ": "Premium: ", "avg ": "Ø ",
+    },
+    "ru": {
+        "Submarine switch (is_subs_play) removed from the missions: ": "Переключатель подлодок (is_subs_play) удалён из миссий: ",
+        "Submarines spawn at periscope depth: ": "Подлодки появляются на перископной глубине: ",
+        "BR penalties changed on ": "Штрафы БР изменены на ", "Sound changed in ": "Звук изменён в ",
+        "Weapons rebalanced: ": "Баланс вооружения изменён: ", "Reworked vehicles: ": "Переработанная техника: ",
+        "Aircraft features: ": "Особенности самолётов: ", "Gun / ammo changes: ": "Изменения орудий / боезапаса: ",
+        "Loadout changes: ": "Изменения вооружения: ", "New loadouts: ": "Новые наборы вооружения: ",
+        "Removed loadouts: ": "Удалённые наборы вооружения: ", "New weapons: ": "Новое вооружение: ",
+        "New infantry: ": "Новая пехота: ", "New event text: ": "Новый текст события: ",
+        "New trophy: ": "Новый трофей: ", "New images: ": "Новые изображения: ", "New texts: ": "Новые тексты: ",
+        "Tech tree: ": "Дерево исследований: ", "Economy: ": "Экономика: ", "Mission: ": "Миссия: ",
+        "Removed: ": "Удалено: ", "Unusual vehicle": "Необычная техника",
+        "updated vehicle art (tech tree / statcard)": "обновлены изображения техники (дерево / карточка)",
+        "vehicle art (": "изображения техники (", "files each: icon / tech tree / statcard": "файлов у каждой: иконка / дерево / карточка",
+        "file each": "файл у каждой", "profile frames: ": "рамки профиля: ", " frames ": " кадров ",
+        "modifications — removed: ": "модификации — удалены: ", "added: ": "добавлены: ",
+        "requirements changed: ": "изменены требования: ", "removed: ": "удалены: ",
+        "damage model": "модель повреждений", "optics / sensors": "оптика / датчики",
+        "chassis / transmission": "ходовая / трансмиссия", "weapons / loadouts": "вооружение / наборы",
+        "automatic bay doors removed": "автоматические бомболюки удалены", " enabled": " включено", " disabled": " отключено",
+        "targets removed": "целей удалено", " loadouts changed": " наборов изменено",
+        " loadout changed": " набор изменён", "weapons / pylons changed": "вооружение / пилоны изменены",
+        "reworked (": "переработано (", "new camouflages for": "новые камуфляжи для",
+        "new camouflage for": "новый камуфляж для", " — free": " — бесплатно", " — not sold for GE": " — не продаётся за GE",
+        " GE each": " GE каждый", " vehicles changed": " ед. техники изменено", " vehicle changed": " ед. техники изменена",
+        "tier ": "ранг ", "release ": "выход ", "premium: ": "премиум: ", "avg ": "ср. ",
+    },
+}
+
+
+def localize_highlight(line: str, lang: str | None = None) -> str:
+    """The fixed English phrases of a highlight in the person's language (names and numbers are untouched)."""
+    table = HL_TEXT.get(lang or UI_LANG)
+    if not table:
+        return line
+    for en in sorted(table, key=len, reverse=True):
+        if en in line:
+            line = line.replace(en, table[en])
+    return line
+
+
 DISCORD_AS_IMAGE = False          # GUI option: send the highlights as PNG picture(s) instead of embeds
 DISCORD_RENDERER = None           # set by the GUI: callable(list of highlight lines) -> list of PNG bytes
 DISCORD_HIGHLIGHTS_ONLY = os.getenv("DATAMINE_DISCORD_HIGHLIGHTS_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
@@ -402,6 +556,45 @@ def history_load(path) -> dict:
         return {k: v for k, v in data.items() if isinstance(v, dict) and "commit" in v and "details" in v}
     except (OSError, ValueError, AttributeError):
         return {}
+
+
+def search_history(cache: dict, query: str, exclude=None, limit: int = 30) -> list:
+    """Analysed commits (the cache kept between sessions) whose highlights, notes or changed-file paths
+    contain `query` (case-insensitive). Newest first; each hit has a few matching snippets."""
+    q = (query or "").strip().casefold()
+    if not q:
+        return []
+
+    def texts(d):
+        for subj, notes in (d or {}).items():
+            if subj == "__images__":
+                continue
+            if isinstance(notes, (list, tuple, set)):
+                for n in notes:
+                    yield str(n)
+            elif notes:
+                yield str(notes)
+            if not subj.startswith("__"):
+                yield subj
+
+    out = []
+    for res in cache.values():
+        c = res.get("commit") or {}
+        if c.get("sha") == exclude:
+            continue
+        snips = []
+        for t in texts(res.get("details")):
+            if q in t.casefold() and t not in snips:
+                snips.append(t)
+        for f in res.get("files") or []:
+            if q in (f.get("path") or f.get("filename") or "").casefold():
+                snips.append((f.get("path") or f.get("filename")).rsplit("/", 1)[-1])
+                break
+        if snips:
+            out.append({"sha": c.get("sha"), "title": c.get("message") or str(c.get("sha"))[:7],
+                        "date": c.get("date", ""), "snippets": snips[:3]})
+    out.sort(key=lambda h: h["date"], reverse=True)
+    return out[:limit]
 
 
 def github_get(url: str):
@@ -1208,14 +1401,14 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
         if pngs:
             return send_discord_pngs(commit, pngs, highlight_attachments(commit["sha"], (details or {}).get("__images__") or []))
     if hl_only:
-        hl = details.get("__highlights__") or []
+        hl = [localize_highlight(l) for l in details.get("__highlights__") or []]
         if not hl:
             print(DIM("  Discord: highlights-only mode and no highlight in this commit, nothing sent."))
             return True
         attachments = highlight_attachments(commit["sha"], details.get("__images__") or [])
         return send_discord_highlights(commit, hl, attachments, EMBED_COLORS["big"] if big_deals else None)
     sections = []
-    hl = (details or {}).get("__highlights__") or []
+    hl = [localize_highlight(l) for l in (details or {}).get("__highlights__") or []]
     if details and details.get("__revert__"):
         sections.append(("↩ Revert detected", 0xE74C3C, [highlight_text("↩ " + n) for n in details["__revert__"]]))
     if hl:

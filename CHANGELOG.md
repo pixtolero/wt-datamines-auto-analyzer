@@ -2,6 +2,13 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.17] - 2026-12-09
+
+### Added
+- Highlights are translated into the interface language (fr, it, es, de, ru), in the app, exports, image export and Discord.
+- Search also looks in the other analysed commits (highlights, notes, changed-file paths); click a result to open that commit.
+- "What's new" in the About window is translated.
+
 ## [1.5.16] - 2026-12-09
 
 ### Fixed
