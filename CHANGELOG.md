@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.16] - 2026-12-09
+
+### Fixed
+- Discord PNG rendering requested from the main thread no longer waits for itself (found by the new GTK CI job).
+
 ## [1.5.15] - 2026-12-09
 
 ### Added

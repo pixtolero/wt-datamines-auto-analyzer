@@ -1191,7 +1191,7 @@ def discord_pngs(lines: list) -> list:
             out.append(bytes(tex.save_to_png_bytes().get_data()))
         return out
 
-    if GLib.MainContext.default().is_owner():
+    if threading.current_thread() is threading.main_thread():
         return render()
     box, done = {}, threading.Event()
 

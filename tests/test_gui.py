@@ -67,16 +67,10 @@ class Gui(unittest.TestCase):
         self.assertTrue(self.gui.put_image(self.win, tex))
 
     def test_window_starts_without_network(self):
-        app = Adw.Application(application_id="io.github.pixtolero.WtDataminesTest")
-        box = {}
-
-        def activate(a):
-            box["win"] = self.gui.Window(a)
-            box["win"].present()
-            GLib.timeout_add(800, lambda: (box["win"].close(), a.quit(), False)[2])
-        app.connect("activate", activate)
+        app = self.gui.App()
+        GLib.timeout_add(1500, lambda: (app.quit(), False)[1])
         app.run([])
-        self.assertIn("win", box)
+        self.assertIsNotNone(app.win)
 
 
 if __name__ == "__main__":
