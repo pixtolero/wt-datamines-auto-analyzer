@@ -976,8 +976,6 @@ def set_autostart(on: bool) -> bool:
 _cfg0 = load_config()
 if _cfg0.get("discord_highlights_only") is True:
     wt.DISCORD_HIGHLIGHTS_ONLY = True
-wt.DISCORD_RENDERER = discord_pngs
-wt.DISCORD_AS_IMAGE = _cfg0.get("discord_as_image") is True
 if isinstance(_cfg0.get("github_token"), str) and _cfg0["github_token"].strip():
     wt.apply_token(_cfg0["github_token"])
 if isinstance(_cfg0.get("discord_webhook"), str) and WEBHOOK_RE.match(_cfg0["discord_webhook"].strip()):
@@ -1211,6 +1209,8 @@ def discord_pngs(lines: list) -> list:
 
 
 APP_WINDOW: list = []
+wt.DISCORD_RENDERER = discord_pngs
+wt.DISCORD_AS_IMAGE = load_config().get("discord_as_image") is True
 
 
 def put_image(win, texture) -> str:
