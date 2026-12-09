@@ -2,6 +2,19 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.10] - 2026-12-09
+
+### Added
+- **Update check**: a toast + notification when a newer GitHub release exists (Preferences switch).
+- **GitHub token** field in Preferences (raises the API limit from 60 to 5000 requests/hour); a clearer message when the limit is reached.
+- **History**: analysed commits are kept between sessions; older ones appear at the end of the list and reopen without downloading.
+- **Notification categories** (Preferences): only be notified about new vehicles, BR changes, images, economy, weapons, sounds, texts…
+- Diff prefetch timing is printed in the terminal (`local diffs: N files … in X s`).
+- Highlights: weapons reworked wording; clearer titles for grouped sections.
+
+### Fixed
+- Missing "Save all as a PNG file" translation (it, es, ru, de).
+
 ## [1.5.9] - 2026-12-08
 
 ### Added

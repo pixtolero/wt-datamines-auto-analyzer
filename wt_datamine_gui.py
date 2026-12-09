@@ -37,6 +37,7 @@ APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
     "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>Update check, GitHub token, notification categories, commit history kept between sessions</li>"
     "<li>New loadouts / weapons / texts and gun-ammo changes as highlights</li>"
     "<li>Economy summary; weapons and modifications shown by their in-game names</li>"
     "<li>Export: save all highlights as a PNG file, clearer export errors</li>"
@@ -200,6 +201,8 @@ def send_discord(res: dict) -> bool:
 import json  # noqa: E402
 
 CONFIG_FILE = Path.home() / ".config" / "wt_datamine_gui.json"
+HISTORY_FILE = Path(GLib.get_user_cache_dir()) / "wt-datamines" / "history.json"
+NOTIFY_CAT_ORDER = ("vehicles", "br", "images", "economy", "weapons", "sounds", "texts", "other")
 LANGS = [("en", "English"), ("fr", "Français"), ("it", "Italiano"), ("es", "Español"), ("ru", "Русский"), ("de", "Deutsch")]
 
 STRINGS = {
@@ -213,10 +216,10 @@ STRINGS = {
         "pick_commit": "Select a commit", "empty_title": "No commit selected",
         "empty_desc": "Pick a commit from the list, or analyse one by its SHA.",
         "loading": "Analysing…", "discord": "Discord", "discord_tip": "Send this analysis to Discord",
-        "ver_notif_title": "New game version", "prefs_ver_notif": "Notify version changes", "prefs_ver_notif_sub": "Dev, WiP live and Regular live (Discord: live versions only)",
+        "prefs_update": "Check for updates", "prefs_update_sub": "Tell me when a new release is available on GitHub", "update_available": "New version {v} available", "update_open": "Download", "ver_notif_title": "New game version", "prefs_ver_notif": "Notify version changes", "prefs_ver_notif_sub": "Dev, WiP live and Regular live (Discord: live versions only)",
         "hl_export": "Export", "hl_all_md": "Copy all as Markdown", "hl_all_img": "Copy all as one image", "hl_all_png": "Save all as a PNG file…", "hl_all_md_copied": "Highlights copied",
         "prefs_test": "Send a test message", "prefs_test_sub": "Posts a sample (all categories and an image) to check the webhook and the layout", "prefs_test_btn": "Send", "test_ok": "Test message sent to Discord", "test_fail": "The test message failed", "test_nohook": "Configure the webhook first",
-        "net_offline": "No connection to GitHub", "net_timeout": "GitHub is not answering (timeout)", "net_rate_limit": "GitHub rate limit reached, retry in about {minutes} min (set GITHUB_TOKEN to raise it)", "net_auth": "GitHub refused the token: check GITHUB_TOKEN", "net_webhook": "Discord webhook error ({code}): check the URL in Preferences",
+        "net_offline": "No connection to GitHub", "net_timeout": "GitHub is not answering (timeout)", "net_webhook": "Discord webhook error ({code}): check the URL in Preferences",
         "hl_copy_md": "Copy as Markdown", "hl_copy_img": "Copy as image", "hl_md_copied": "Highlight copied", "hl_img_copied": "Image copied", "hl_img_fail": "Could not create the image",
         "p_fetch": "Fetching the commit", "p_files": "Listing files (page {page})", "p_diffs": "Rebuilding diffs {n}/{total}", "p_shop": "Reading the shop", "p_classify": "Classifying changes", "p_build": "Building the analysis", "p_finish": "Finishing",
         "discord_nohook": "Discord webhook not configured (Preferences)",
@@ -275,6 +278,22 @@ STRINGS = {
         "bg_hint_body": "New commits will still trigger notifications. Open the app menu and choose Quit to exit completely.",
         "about_thanks": "Data & thanks",
         "about_gaijin": "Not affiliated with, or endorsed by, Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.",
+        "prefs_token": "GitHub token",
+        "prefs_token_sub": "Raises the API limit from 60 to 5000 requests/hour (no permission needed)",
+        "token_saved": "Token saved",
+        "token_cleared": "Token removed",
+        "prefs_cats": "Notification categories",
+        "prefs_cats_sub": "Only notify for the checked kinds of changes",
+        "cat_vehicles": "New vehicles",
+        "cat_br": "BR changes",
+        "cat_images": "Images & camouflages",
+        "cat_economy": "Economy",
+        "cat_weapons": "Weapons & loadouts",
+        "cat_sounds": "Sounds",
+        "cat_texts": "Texts & unlocks",
+        "cat_other": "Everything else",
+        "net_rate_limit": "GitHub rate limit reached, retry in about {minutes} min. Add a GitHub token in Preferences to raise it from 60 to 5000 requests/hour",
+        "net_auth": "GitHub refused the token: check it in Preferences → GitHub token"
     },
     "fr": {
         "v_dev": "Dev", "v_wip": "WiP live", "v_reg": "Regular live", "v_tip": "Versions du jeu (dev = datamine, live = War-Thunder-Live-Version)",
@@ -286,10 +305,10 @@ STRINGS = {
         "pick_commit": "Sélectionnez un commit", "empty_title": "Aucun commit sélectionné",
         "empty_desc": "Choisissez un commit dans la liste, ou analysez-en un par son SHA.",
         "loading": "Analyse en cours…", "discord": "Discord", "discord_tip": "Envoyer cette analyse sur Discord",
-        "ver_notif_title": "Nouvelle version du jeu", "prefs_ver_notif": "Notifier les changements de version", "prefs_ver_notif_sub": "Dev, WiP live et Regular live (Discord : versions live uniquement)",
+        "prefs_update": "Rechercher les mises à jour", "prefs_update_sub": "Me prévenir quand une nouvelle version est publiée sur GitHub", "update_available": "Nouvelle version {v} disponible", "update_open": "Télécharger", "ver_notif_title": "Nouvelle version du jeu", "prefs_ver_notif": "Notifier les changements de version", "prefs_ver_notif_sub": "Dev, WiP live et Regular live (Discord : versions live uniquement)",
         "hl_export": "Exporter", "hl_all_md": "Tout copier en Markdown", "hl_all_img": "Tout copier en une image", "hl_all_png": "Tout enregistrer en fichier PNG…", "hl_all_md_copied": "Highlights copiés",
         "prefs_test": "Envoyer un message de test", "prefs_test_sub": "Publie un exemple (toutes les catégories et une image) pour vérifier le webhook et la mise en page", "prefs_test_btn": "Envoyer", "test_ok": "Message de test envoyé sur Discord", "test_fail": "Le message de test a échoué", "test_nohook": "Configure d'abord le webhook",
-        "net_offline": "Pas de connexion à GitHub", "net_timeout": "GitHub ne répond pas (délai dépassé)", "net_rate_limit": "Limite de requêtes GitHub atteinte, réessai dans environ {minutes} min (définis GITHUB_TOKEN pour l'augmenter)", "net_auth": "GitHub a refusé le jeton : vérifie GITHUB_TOKEN", "net_webhook": "Erreur du webhook Discord ({code}) : vérifie l'URL dans les Préférences",
+        "net_offline": "Pas de connexion à GitHub", "net_timeout": "GitHub ne répond pas (délai dépassé)", "net_webhook": "Erreur du webhook Discord ({code}) : vérifie l'URL dans les Préférences",
         "hl_copy_md": "Copier en Markdown", "hl_copy_img": "Copier en image", "hl_md_copied": "Highlight copié", "hl_img_copied": "Image copiée", "hl_img_fail": "Impossible de créer l'image",
         "p_fetch": "Récupération du commit", "p_files": "Liste des fichiers (page {page})", "p_diffs": "Reconstruction des diffs {n}/{total}", "p_shop": "Lecture de la boutique", "p_classify": "Classement des changements", "p_build": "Construction de l'analyse", "p_finish": "Finalisation",
         "discord_nohook": "Webhook Discord non configuré (Paramètres)",
@@ -348,6 +367,22 @@ STRINGS = {
         "bg_hint_body": "Les nouveaux commits déclencheront toujours une notification. Menu de l'app → Quitter pour fermer complètement.",
         "about_thanks": "Données & remerciements",
         "about_gaijin": "Non affilié à Gaijin Entertainment ni approuvé par celle-ci. War Thunder est une marque de Gaijin Entertainment.",
+        "prefs_token": "Jeton GitHub",
+        "prefs_token_sub": "Passe la limite de l'API de 60 à 5000 requêtes/heure (aucune permission requise)",
+        "token_saved": "Jeton enregistré",
+        "token_cleared": "Jeton supprimé",
+        "prefs_cats": "Catégories de notification",
+        "prefs_cats_sub": "Ne notifier que les types de changements cochés",
+        "cat_vehicles": "Nouveaux véhicules",
+        "cat_br": "Changements de BR",
+        "cat_images": "Images et camouflages",
+        "cat_economy": "Économie",
+        "cat_weapons": "Armes et chargements",
+        "cat_sounds": "Sons",
+        "cat_texts": "Textes et déblocages",
+        "cat_other": "Tout le reste",
+        "net_rate_limit": "Limite de requêtes GitHub atteinte, réessai dans environ {minutes} min. Ajoute un jeton GitHub dans les Préférences pour passer de 60 à 5000 requêtes/heure",
+        "net_auth": "GitHub a refusé le jeton : vérifie-le dans Préférences → Jeton GitHub"
     },
     "it": {
         "v_dev": "Dev",
@@ -368,10 +403,10 @@ STRINGS = {
         "empty_title": "Nessun commit selezionato",
         "empty_desc": "Scegli un commit dall'elenco oppure analizzane uno tramite il suo SHA.",
         "loading": "Analisi in corso…",
-        "ver_notif_title": "Nuova versione del gioco", "prefs_ver_notif": "Notifica i cambi di versione", "prefs_ver_notif_sub": "Dev, WiP live e Regular live (Discord: solo versioni live)",
+        "hl_all_png": "Salva tutto come file PNG…", "prefs_update": "Controlla gli aggiornamenti", "prefs_update_sub": "Avvisami quando è disponibile una nuova versione su GitHub", "update_available": "Nuova versione {v} disponibile", "update_open": "Scarica", "ver_notif_title": "Nuova versione del gioco", "prefs_ver_notif": "Notifica i cambi di versione", "prefs_ver_notif_sub": "Dev, WiP live e Regular live (Discord: solo versioni live)",
         "hl_export": "Esporta", "hl_all_md": "Copia tutto come Markdown", "hl_all_img": "Copia tutto come un'immagine", "hl_all_md_copied": "Highlight copiati",
         "prefs_test": "Invia un messaggio di prova", "prefs_test_sub": "Pubblica un esempio (tutte le categorie e un'immagine) per verificare il webhook e il layout", "prefs_test_btn": "Invia", "test_ok": "Messaggio di prova inviato su Discord", "test_fail": "Il messaggio di prova non è riuscito", "test_nohook": "Configura prima il webhook",
-        "net_offline": "Nessuna connessione a GitHub", "net_timeout": "GitHub non risponde (timeout)", "net_rate_limit": "Limite di richieste GitHub raggiunto, riprova tra circa {minutes} min (imposta GITHUB_TOKEN per aumentarlo)", "net_auth": "GitHub ha rifiutato il token: controlla GITHUB_TOKEN", "net_webhook": "Errore del webhook Discord ({code}): controlla l'URL nelle Preferenze",
+        "net_offline": "Nessuna connessione a GitHub", "net_timeout": "GitHub non risponde (timeout)", "net_webhook": "Errore del webhook Discord ({code}): controlla l'URL nelle Preferenze",
         "hl_copy_md": "Copia come Markdown", "hl_copy_img": "Copia come immagine", "hl_md_copied": "Highlight copiato", "hl_img_copied": "Immagine copiata", "hl_img_fail": "Impossibile creare l'immagine",
         "p_fetch": "Recupero del commit", "p_files": "Elenco dei file (pagina {page})", "p_diffs": "Ricostruzione dei diff {n}/{total}", "p_shop": "Lettura del negozio", "p_classify": "Classificazione delle modifiche", "p_build": "Creazione dell'analisi", "p_finish": "Completamento",
         "discord": "Discord",
@@ -466,6 +501,22 @@ STRINGS = {
         "bg_hint_body": "I nuovi commit invieranno comunque notifiche. Menu dell'app → Esci per chiudere del tutto.",
         "about_thanks": "Dati e ringraziamenti",
         "about_gaijin": "Non affiliato né approvato da Gaijin Entertainment. War Thunder è un marchio di Gaijin Entertainment.",
+        "prefs_token": "Token GitHub",
+        "prefs_token_sub": "Porta il limite dell'API da 60 a 5000 richieste/ora (nessun permesso richiesto)",
+        "token_saved": "Token salvato",
+        "token_cleared": "Token rimosso",
+        "prefs_cats": "Categorie di notifica",
+        "prefs_cats_sub": "Notifica solo i tipi di modifiche selezionati",
+        "cat_vehicles": "Nuovi veicoli",
+        "cat_br": "Cambi di BR",
+        "cat_images": "Immagini e mimetiche",
+        "cat_economy": "Economia",
+        "cat_weapons": "Armi e configurazioni",
+        "cat_sounds": "Suoni",
+        "cat_texts": "Testi e sblocchi",
+        "cat_other": "Tutto il resto",
+        "net_rate_limit": "Limite di richieste GitHub raggiunto, riprova tra circa {minutes} min. Aggiungi un token GitHub nelle Preferenze per passare da 60 a 5000 richieste/ora",
+        "net_auth": "GitHub ha rifiutato il token: controllalo in Preferenze → Token GitHub"
     },
     "es": {
         "v_dev": "Dev",
@@ -486,10 +537,10 @@ STRINGS = {
         "empty_title": "Ningún commit seleccionado",
         "empty_desc": "Elige un commit de la lista o analiza uno por su SHA.",
         "loading": "Analizando…",
-        "ver_notif_title": "Nueva versión del juego", "prefs_ver_notif": "Notificar cambios de versión", "prefs_ver_notif_sub": "Dev, WiP live y Regular live (Discord: solo versiones live)",
+        "hl_all_png": "Guardar todo como archivo PNG…", "prefs_update": "Buscar actualizaciones", "prefs_update_sub": "Avisarme cuando haya una nueva versión en GitHub", "update_available": "Nueva versión {v} disponible", "update_open": "Descargar", "ver_notif_title": "Nueva versión del juego", "prefs_ver_notif": "Notificar cambios de versión", "prefs_ver_notif_sub": "Dev, WiP live y Regular live (Discord: solo versiones live)",
         "hl_export": "Exportar", "hl_all_md": "Copiar todo como Markdown", "hl_all_img": "Copiar todo como una imagen", "hl_all_md_copied": "Highlights copiados",
         "prefs_test": "Enviar un mensaje de prueba", "prefs_test_sub": "Publica un ejemplo (todas las categorías y una imagen) para comprobar el webhook y el diseño", "prefs_test_btn": "Enviar", "test_ok": "Mensaje de prueba enviado a Discord", "test_fail": "El mensaje de prueba falló", "test_nohook": "Configura primero el webhook",
-        "net_offline": "Sin conexión con GitHub", "net_timeout": "GitHub no responde (tiempo agotado)", "net_rate_limit": "Límite de solicitudes de GitHub alcanzado, reintenta en unos {minutes} min (define GITHUB_TOKEN para ampliarlo)", "net_auth": "GitHub rechazó el token: revisa GITHUB_TOKEN", "net_webhook": "Error del webhook de Discord ({code}): revisa la URL en Preferencias",
+        "net_offline": "Sin conexión con GitHub", "net_timeout": "GitHub no responde (tiempo agotado)", "net_webhook": "Error del webhook de Discord ({code}): revisa la URL en Preferencias",
         "hl_copy_md": "Copiar como Markdown", "hl_copy_img": "Copiar como imagen", "hl_md_copied": "Highlight copiado", "hl_img_copied": "Imagen copiada", "hl_img_fail": "No se pudo crear la imagen",
         "p_fetch": "Obteniendo el commit", "p_files": "Lista de archivos (página {page})", "p_diffs": "Reconstruyendo diffs {n}/{total}", "p_shop": "Leyendo la tienda", "p_classify": "Clasificando cambios", "p_build": "Creando el análisis", "p_finish": "Terminando",
         "discord": "Discord",
@@ -584,6 +635,22 @@ STRINGS = {
         "bg_hint_body": "Los commits nuevos seguirán enviando notificaciones. Menú de la app → Salir para cerrar del todo.",
         "about_thanks": "Datos y agradecimientos",
         "about_gaijin": "No está afiliado ni respaldado por Gaijin Entertainment. War Thunder es una marca de Gaijin Entertainment.",
+        "prefs_token": "Token de GitHub",
+        "prefs_token_sub": "Sube el límite de la API de 60 a 5000 solicitudes/hora (sin permisos)",
+        "token_saved": "Token guardado",
+        "token_cleared": "Token eliminado",
+        "prefs_cats": "Categorías de notificación",
+        "prefs_cats_sub": "Notificar solo los tipos de cambios marcados",
+        "cat_vehicles": "Vehículos nuevos",
+        "cat_br": "Cambios de BR",
+        "cat_images": "Imágenes y camuflajes",
+        "cat_economy": "Economía",
+        "cat_weapons": "Armas y configuraciones",
+        "cat_sounds": "Sonidos",
+        "cat_texts": "Textos y desbloqueos",
+        "cat_other": "Todo lo demás",
+        "net_rate_limit": "Límite de solicitudes de GitHub alcanzado, reintenta en unos {minutes} min. Añade un token de GitHub en Preferencias para pasar de 60 a 5000 solicitudes/hora",
+        "net_auth": "GitHub rechazó el token: revísalo en Preferencias → Token de GitHub"
     },
     "ru": {
         "v_dev": "Dev",
@@ -604,10 +671,10 @@ STRINGS = {
         "empty_title": "Коммит не выбран",
         "empty_desc": "Выберите коммит из списка или проанализируйте любой по его SHA.",
         "loading": "Анализ…",
-        "ver_notif_title": "Новая версия игры", "prefs_ver_notif": "Уведомлять о смене версий", "prefs_ver_notif_sub": "Dev, WiP live и Regular live (Discord: только live-версии)",
+        "hl_all_png": "Сохранить всё как PNG-файл…", "prefs_update": "Проверять обновления", "prefs_update_sub": "Сообщать о новой версии на GitHub", "update_available": "Доступна новая версия {v}", "update_open": "Скачать", "ver_notif_title": "Новая версия игры", "prefs_ver_notif": "Уведомлять о смене версий", "prefs_ver_notif_sub": "Dev, WiP live и Regular live (Discord: только live-версии)",
         "hl_export": "Экспорт", "hl_all_md": "Копировать всё как Markdown", "hl_all_img": "Копировать всё одним изображением", "hl_all_md_copied": "Скопировано",
         "prefs_test": "Отправить тестовое сообщение", "prefs_test_sub": "Публикует пример (все категории и изображение), чтобы проверить вебхук и оформление", "prefs_test_btn": "Отправить", "test_ok": "Тестовое сообщение отправлено в Discord", "test_fail": "Не удалось отправить тестовое сообщение", "test_nohook": "Сначала настройте вебхук",
-        "net_offline": "Нет соединения с GitHub", "net_timeout": "GitHub не отвечает (тайм-аут)", "net_rate_limit": "Достигнут лимит запросов GitHub, повтор через ~{minutes} мин (задайте GITHUB_TOKEN, чтобы увеличить)", "net_auth": "GitHub отклонил токен: проверьте GITHUB_TOKEN", "net_webhook": "Ошибка вебхука Discord ({code}): проверьте URL в настройках",
+        "net_offline": "Нет соединения с GitHub", "net_timeout": "GitHub не отвечает (тайм-аут)", "net_webhook": "Ошибка вебхука Discord ({code}): проверьте URL в настройках",
         "hl_copy_md": "Копировать как Markdown", "hl_copy_img": "Копировать как изображение", "hl_md_copied": "Скопировано", "hl_img_copied": "Изображение скопировано", "hl_img_fail": "Не удалось создать изображение",
         "p_fetch": "Получение коммита", "p_files": "Список файлов (стр. {page})", "p_diffs": "Восстановление диффов {n}/{total}", "p_shop": "Чтение магазина", "p_classify": "Классификация изменений", "p_build": "Построение анализа", "p_finish": "Завершение",
         "discord": "Discord",
@@ -702,6 +769,22 @@ STRINGS = {
         "bg_hint_body": "Уведомления о новых коммитах продолжат приходить. Чтобы выйти полностью, выберите в меню «Выйти».",
         "about_thanks": "Данные и благодарности",
         "about_gaijin": "Не связано с Gaijin Entertainment и не одобрено ею. War Thunder — товарный знак Gaijin Entertainment.",
+        "prefs_token": "Токен GitHub",
+        "prefs_token_sub": "Увеличивает лимит API с 60 до 5000 запросов в час (права не нужны)",
+        "token_saved": "Токен сохранён",
+        "token_cleared": "Токен удалён",
+        "prefs_cats": "Категории уведомлений",
+        "prefs_cats_sub": "Уведомлять только об отмеченных типах изменений",
+        "cat_vehicles": "Новая техника",
+        "cat_br": "Изменения БР",
+        "cat_images": "Изображения и камуфляжи",
+        "cat_economy": "Экономика",
+        "cat_weapons": "Вооружение и наборы",
+        "cat_sounds": "Звуки",
+        "cat_texts": "Тексты и награды",
+        "cat_other": "Всё остальное",
+        "net_rate_limit": "Достигнут лимит запросов GitHub, повтор через ~{minutes} мин. Добавьте токен GitHub в настройках, чтобы поднять лимит с 60 до 5000 запросов в час",
+        "net_auth": "GitHub отклонил токен: проверьте его в Настройки → Токен GitHub"
     },
     "de": {
         "v_dev": "Dev",
@@ -722,10 +805,10 @@ STRINGS = {
         "empty_title": "Kein Commit ausgewählt",
         "empty_desc": "Wähle einen Commit aus der Liste oder analysiere einen per SHA.",
         "loading": "Analysiere…",
-        "ver_notif_title": "Neue Spielversion", "prefs_ver_notif": "Versionswechsel melden", "prefs_ver_notif_sub": "Dev, WiP live und Regular live (Discord: nur Live-Versionen)",
+        "hl_all_png": "Alles als PNG-Datei speichern…", "prefs_update": "Nach Updates suchen", "prefs_update_sub": "Benachrichtigen, wenn auf GitHub eine neue Version erscheint", "update_available": "Neue Version {v} verfügbar", "update_open": "Herunterladen", "ver_notif_title": "Neue Spielversion", "prefs_ver_notif": "Versionswechsel melden", "prefs_ver_notif_sub": "Dev, WiP live und Regular live (Discord: nur Live-Versionen)",
         "hl_export": "Exportieren", "hl_all_md": "Alles als Markdown kopieren", "hl_all_img": "Alles als ein Bild kopieren", "hl_all_md_copied": "Highlights kopiert",
         "prefs_test": "Testnachricht senden", "prefs_test_sub": "Sendet ein Beispiel (alle Kategorien und ein Bild), um Webhook und Layout zu prüfen", "prefs_test_btn": "Senden", "test_ok": "Testnachricht an Discord gesendet", "test_fail": "Die Testnachricht ist fehlgeschlagen", "test_nohook": "Zuerst den Webhook einrichten",
-        "net_offline": "Keine Verbindung zu GitHub", "net_timeout": "GitHub antwortet nicht (Zeitüberschreitung)", "net_rate_limit": "GitHub-Anfragelimit erreicht, erneuter Versuch in etwa {minutes} Min. (GITHUB_TOKEN setzen, um es zu erhöhen)", "net_auth": "GitHub hat das Token abgelehnt: GITHUB_TOKEN prüfen", "net_webhook": "Discord-Webhook-Fehler ({code}): URL in den Einstellungen prüfen",
+        "net_offline": "Keine Verbindung zu GitHub", "net_timeout": "GitHub antwortet nicht (Zeitüberschreitung)", "net_webhook": "Discord-Webhook-Fehler ({code}): URL in den Einstellungen prüfen",
         "hl_copy_md": "Als Markdown kopieren", "hl_copy_img": "Als Bild kopieren", "hl_md_copied": "Highlight kopiert", "hl_img_copied": "Bild kopiert", "hl_img_fail": "Bild konnte nicht erstellt werden",
         "p_fetch": "Commit wird geladen", "p_files": "Dateiliste (Seite {page})", "p_diffs": "Diffs werden rekonstruiert {n}/{total}", "p_shop": "Shop wird gelesen", "p_classify": "Änderungen werden eingeordnet", "p_build": "Analyse wird erstellt", "p_finish": "Abschluss",
         "discord": "Discord",
@@ -820,6 +903,22 @@ STRINGS = {
         "bg_hint_body": "Neue Commits lösen weiterhin Benachrichtigungen aus. Zum vollständigen Beenden im Menü „Beenden“ wählen.",
         "about_thanks": "Daten & Dank",
         "about_gaijin": "Nicht mit Gaijin Entertainment verbunden und nicht von ihr unterstützt. War Thunder ist eine Marke von Gaijin Entertainment.",
+        "prefs_token": "GitHub-Token",
+        "prefs_token_sub": "Hebt das API-Limit von 60 auf 5000 Anfragen/Stunde (keine Berechtigung nötig)",
+        "token_saved": "Token gespeichert",
+        "token_cleared": "Token entfernt",
+        "prefs_cats": "Benachrichtigungskategorien",
+        "prefs_cats_sub": "Nur über die angehakten Änderungsarten benachrichtigen",
+        "cat_vehicles": "Neue Fahrzeuge",
+        "cat_br": "BR-Änderungen",
+        "cat_images": "Bilder & Tarnungen",
+        "cat_economy": "Wirtschaft",
+        "cat_weapons": "Waffen & Beladungen",
+        "cat_sounds": "Sounds",
+        "cat_texts": "Texte & Freischaltungen",
+        "cat_other": "Alles andere",
+        "net_rate_limit": "GitHub-Anfragelimit erreicht, erneuter Versuch in etwa {minutes} Min. Trage in den Einstellungen einen GitHub-Token ein, um von 60 auf 5000 Anfragen/Stunde zu erhöhen",
+        "net_auth": "GitHub hat den Token abgelehnt: prüfe ihn unter Einstellungen → GitHub-Token"
     },
 }
 
@@ -876,6 +975,8 @@ def set_autostart(on: bool) -> bool:
 _cfg0 = load_config()
 if _cfg0.get("discord_highlights_only") is True:
     wt.DISCORD_HIGHLIGHTS_ONLY = True
+if isinstance(_cfg0.get("github_token"), str) and _cfg0["github_token"].strip():
+    wt.apply_token(_cfg0["github_token"])
 if isinstance(_cfg0.get("discord_webhook"), str) and WEBHOOK_RE.match(_cfg0["discord_webhook"].strip()):
     wt.DISCORD_WEBHOOK_URL = _cfg0["discord_webhook"].strip()
 if isinstance(_cfg0.get("poll_interval"), int) and 60 <= _cfg0["poll_interval"] <= 86400:
@@ -1282,8 +1383,16 @@ if _notify_mode not in NOTIFY_MODES:
     _notify_mode = "notable"
 
 
+def enabled_categories():
+    """None = every category; else the set the person ticked in Preferences."""
+    cats = load_config().get("notify_categories")
+    return set(cats) if isinstance(cats, list) else None
+
+
 def should_notify(res: dict) -> bool:
     if _notify_mode == "off":
+        return False
+    if not wt.matches_categories(res["details"], enabled_categories()):
         return False
     if _notify_mode == "all":
         return True
@@ -1335,7 +1444,7 @@ class Window(Adw.ApplicationWindow):
         super().__init__(application=app, title=tr("app_title"), default_width=1100, default_height=720)
         self.rows: dict[str, CommitRow] = {}
         self.order: list = []              # commits, newest first (to rebuild the list on a language change)
-        self.cache: dict[str, dict] = {}
+        self.cache: dict[str, dict] = wt.history_load(HISTORY_FILE)   # analysed commits survive restarts
         self.current: dict | None = None
         self.running = True
         self.hide_empty = False
@@ -1521,11 +1630,30 @@ class Window(Adw.ApplicationWindow):
             self.rows[c["sha"]] = row
             self.order.insert(0, c)
             self.listbox.prepend(row)
+        self._add_history_rows()
         self.last_poll = time.time()
         if self.listbox.get_selected_row() is None and commits:
             self.listbox.select_row(self.rows[commits[0]["sha"]])
 
+    def _save_history(self):
+        snap = dict(self.cache)
+        threading.Thread(target=wt.history_save, args=(HISTORY_FILE, snap), daemon=True).start()
+
+    def _add_history_rows(self):
+        """Commits analysed in an earlier session, older than the listed ones: reopen them without downloading."""
+        old = [r["commit"] for r in self.cache.values() if r["commit"]["sha"] not in self.rows]
+        for c in sorted(old, key=lambda c: c.get("date", ""), reverse=True):
+            row = CommitRow(c)
+            row.set_result(self.cache[c["sha"]])
+            self.rows[c["sha"]] = row
+            self.order.append(c)
+            self.listbox.append(row)
+
     def refresh_versions(self):
+        if not getattr(self, "_update_checked", False):
+            self._update_checked = True
+            self._check_update()
+
         def work():
             GLib.idle_add(self._set_versions, fetch_versions())
         threading.Thread(target=work, daemon=True).start()
@@ -1614,6 +1742,7 @@ class Window(Adw.ApplicationWindow):
             self.stack.set_visible_child_name("empty")
             return
         self.cache[sha] = res
+        self._save_history()
         row = self.rows.get(sha)
         if row:
             row.set_result(res)
@@ -2088,6 +2217,7 @@ class Window(Adw.ApplicationWindow):
             return
         c = res["commit"]
         self.cache[c["sha"]] = res
+        self._save_history()
         self.title.set_title(c["message"] or c["sha"][:7])
         self.title.set_subtitle(f"{c['sha'][:7]} · {c['author']} · {c['date'][:10]}")
         self.listbox.unselect_all()
@@ -2138,7 +2268,8 @@ class Window(Adw.ApplicationWindow):
                 if res is None:
                     return  # keep the anchor, retry next cycle
                 GLib.idle_add(self._cache_result, c["sha"], res)
-                if res["interesting"] and c["sha"] not in alerted and wt.DISCORD_WEBHOOK_URL:
+                if res["interesting"] and c["sha"] not in alerted and wt.DISCORD_WEBHOOK_URL \
+                        and wt.matches_categories(res["details"], enabled_categories()):
                     if send_discord(res):
                         with self.lock:
                             self.state["alerted"].append(c["sha"])
@@ -2151,6 +2282,7 @@ class Window(Adw.ApplicationWindow):
 
     def _cache_result(self, sha, res):
         self.cache[sha] = res
+        self._save_history()
         row = self.rows.get(sha)
         if row:
             row.set_result(res)
@@ -2229,10 +2361,28 @@ class Window(Adw.ApplicationWindow):
                              active=load_config().get("notify_versions", True))
         vrow.connect("notify::active", self._on_ver_notif_toggled)
         notif.add(vrow)
+        urow = Adw.SwitchRow(title=tr("prefs_update"), subtitle=tr("prefs_update_sub"),
+                             active=load_config().get("check_updates", True))
+        urow.connect("notify::active", self._on_update_toggled)
+        notif.add(urow)
+        cats = Adw.ExpanderRow(title=tr("prefs_cats"), subtitle=tr("prefs_cats_sub"))
+        on = enabled_categories()
+        for cat in NOTIFY_CAT_ORDER:
+            sw = Adw.SwitchRow(title=tr("cat_" + cat), active=on is None or cat in on)
+            sw.connect("notify::active", self._on_category_toggled, cat)
+            cats.add_row(sw)
+        notif.add(cats)
         trow = Adw.ActionRow(title=tr("notify_test"), activatable=True)
         trow.connect("activated", self._on_notify_test)
         notif.add(trow)
         page.add(notif)
+
+        tok = Adw.PreferencesGroup(title=tr("prefs_token"), description=tr("prefs_token_sub"))
+        self._token_row = Adw.PasswordEntryRow(title=tr("prefs_token"), show_apply_button=True)
+        self._token_row.set_text(load_config().get("github_token", ""))
+        self._token_row.connect("apply", self._on_token_apply)
+        tok.add(self._token_row)
+        page.add(tok)
 
         hook = Adw.PreferencesGroup(title=tr("prefs_discord"), description=tr("prefs_discord_sub"))
         self._hook_row = Adw.PasswordEntryRow(title=tr("prefs_webhook"), show_apply_button=True)
@@ -2295,6 +2445,51 @@ class Window(Adw.ApplicationWindow):
         save_config(cfg)
         self._arm_timer()
         self._toast(tr("interval_saved", n=minutes))
+
+    def _on_category_toggled(self, row, _, cat):
+        cfg = load_config()
+        cur = set(cfg.get("notify_categories") or NOTIFY_CAT_ORDER)
+        cur.add(cat) if row.get_active() else cur.discard(cat)
+        cfg["notify_categories"] = [c for c in NOTIFY_CAT_ORDER if c in cur]
+        save_config(cfg)
+
+    def _on_token_apply(self, row):
+        tok = row.get_text().strip()
+        cfg = load_config()
+        if tok:
+            cfg["github_token"] = tok
+        else:
+            cfg.pop("github_token", None)
+        save_config(cfg)
+        wt.apply_token(tok)
+        self._toast(tr("token_saved") if tok else tr("token_cleared"))
+
+    def _on_update_toggled(self, row, _):
+        cfg = load_config()
+        cfg["check_updates"] = row.get_active()
+        save_config(cfg)
+
+    def _check_update(self):
+        """Once per start: tell the person when a newer GitHub release exists (toast with a Download button)."""
+        if not load_config().get("check_updates", True):
+            return
+
+        def work():
+            found = wt.latest_release(APP_VERSION)
+            if found:
+                GLib.idle_add(self._show_update, *found)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _show_update(self, tag, url):
+        toast = Adw.Toast(title=tr("update_available", v=tag.lstrip("v")), timeout=0,
+                          button_label=tr("update_open"))
+        toast.connect("button-clicked", lambda *_: Gio.AppInfo.launch_default_for_uri(url, None))
+        self.toasts.add_toast(toast)
+        cfg = load_config()
+        if cfg.get("last_update_notified") != tag and _notify_mode != "off":
+            cfg["last_update_notified"] = tag
+            save_config(cfg)
+            self.get_application().send("update", tr("update_available", v=tag.lstrip("v")), url)
 
     def _on_ver_notif_toggled(self, row, _):
         cfg = load_config()

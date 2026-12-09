@@ -384,6 +384,72 @@ class NewHighlights(unittest.TestCase):
                          "🖼️ New images: vehicle art (3 files each: icon): X, Y")
 
 
+class Wording(unittest.TestCase):
+    def test_reworked_weapon(self):
+        out = {"Weapon: fr_mica_ir": ["large change: +334/−353 lines"]}
+        hl = [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith("🚀")]
+        self.assertIn("reworked (+334/−353 lines)", hl[0])
+
+    def test_group_labels(self):
+        self.assertEqual(wt._group_label(["Weapon preset: a", "Weapon preset: b"]), "loadouts with the same change")
+        self.assertEqual(wt._group_label(["M1A1", "T-72"]), "vehicles / units with the same change")
+
+
+class Updates(unittest.TestCase):
+    class _R:
+        def __init__(self, tag, status=200):
+            self.status_code, self._tag = status, tag
+        def json(self):
+            return {"tag_name": self._tag, "html_url": "https://example.test/r"}
+
+    def _latest(self, resp, current):
+        orig = wt.http_get
+        wt.http_get = resp
+        try:
+            return wt.latest_release(current)
+        finally:
+            wt.http_get = orig
+
+    def test_newer_release_is_reported(self):
+        self.assertEqual(self._latest(lambda *a, **k: self._R("v1.5.10"), "1.5.9"), ("v1.5.10", "https://example.test/r"))
+
+    def test_same_or_older_release_is_ignored(self):
+        self.assertIsNone(self._latest(lambda *a, **k: self._R("v1.5.9"), "1.5.9"))
+        self.assertIsNone(self._latest(lambda *a, **k: self._R("v1.5.2"), "1.5.9"))
+
+    def test_network_failure_is_silent(self):
+        def boom(*a, **k):
+            raise OSError("down")
+        self.assertIsNone(self._latest(boom, "1.5.9"))
+        self.assertIsNone(self._latest(lambda *a, **k: self._R("v9", 404), "1.5.9"))
+
+
+class Prefs(unittest.TestCase):
+    def test_categories(self):
+        d = {"__highlights__": ["📈 BR changes: x", "💰 Economy: 2"]}
+        self.assertTrue(wt.matches_categories(d, None))
+        self.assertTrue(wt.matches_categories(d, {"br"}))
+        self.assertFalse(wt.matches_categories(d, {"vehicles", "sounds"}))
+        self.assertEqual(wt.highlight_category("🖼️ New images: x"), "images")
+        self.assertEqual(wt.highlight_category("❓ ?"), "other")
+
+    def test_history_round_trip(self):
+        import tempfile, pathlib
+        p = pathlib.Path(tempfile.mkdtemp()) / "h.json"
+        res = {"commit": {"sha": "abc", "date": "2026-01-01"}, "details": {"__highlights__": ["x"]}, "found": {"a"}, "files": [{"path": "p", "patch": "x" * 1000}]}
+        wt.history_save(p, {"abc": res})
+        back = wt.history_load(p)
+        self.assertEqual(back["abc"]["details"]["__highlights__"], ["x"])
+        self.assertEqual(wt.history_load(p.with_name("missing.json")), {})
+        self.assertNotIn("patch", back["abc"]["files"][0])
+
+    def test_token_header(self):
+        wt.apply_token("ghp_x")
+        self.assertEqual(wt.HEADERS["Authorization"], "Bearer ghp_x")
+        wt.apply_token("")
+        self.assertNotIn("Authorization", wt.HEADERS)
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()

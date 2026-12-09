@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.9"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.10"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -314,6 +314,92 @@ def http_get(url: str, **kw):
     if last_exc is not None:
         raise last_exc
     return resp
+
+
+RELEASES_URL = "https://api.github.com/repos/pixtolero/wt-datamines-auto-analyzer/releases/latest"
+
+
+def _ver_tuple(v: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", v or "")[:4])
+
+
+def latest_release(current: str = ""):
+    """(tag, url) of the newest GitHub release when it is newer than `current`, else None (also on any
+    network failure: an update check must never get in the way)."""
+    try:
+        r = http_get(RELEASES_URL, headers=HEADERS, timeout=HTTP_TIMEOUT)
+        if r.status_code != 200:
+            return None
+        j = r.json()
+        tag = j.get("tag_name") or ""
+        if tag and _ver_tuple(tag) > _ver_tuple(current):
+            return tag, j.get("html_url") or ""
+    except Exception:
+        pass
+    return None
+
+
+def apply_token(token: str) -> None:
+    """Use a GitHub token typed in the GUI: same effect as exporting GITHUB_TOKEN. An empty value removes it."""
+    token = (token or "").strip()
+    if token:
+        os.environ["GITHUB_TOKEN"] = token
+        HEADERS["Authorization"] = f"Bearer {token}"
+    else:
+        os.environ.pop("GITHUB_TOKEN", None)
+        HEADERS.pop("Authorization", None)
+
+
+# Notification categories: which kinds of highlights the person wants to hear about
+NOTIFY_CATEGORIES = {
+    "vehicles": ("🆕", "🚂", "🛒", "🎉", "🪖", "🛰"),
+    "br": ("📈", "📉"),
+    "images": ("🖼", "🎨"),
+    "economy": ("💰",),
+    "weapons": ("🚀", "🧰", "🔫", "🔧"),
+    "sounds": ("🔊",),
+    "texts": ("📝", "🏆", "🏷", "🏅", "🎁"),
+}
+
+
+def highlight_category(line: str) -> str:
+    for cat, icons in NOTIFY_CATEGORIES.items():
+        if line.startswith(icons):
+            return cat
+    return "other"
+
+
+def matches_categories(res_details: dict, enabled) -> bool:
+    """True when `enabled` is None (no filter) or one of the highlights is in an enabled category."""
+    if enabled is None:
+        return True
+    hl = (res_details or {}).get("__highlights__") or []
+    if not hl:
+        return "other" in enabled or bool((res_details or {}).get("__new__") and "vehicles" in enabled)
+    return any(highlight_category(l) in enabled for l in hl)
+
+
+def history_save(path, cache: dict, keep: int = 60) -> None:
+    """Persist the analysed commits (newest `keep`) so an old commit can be reopened without downloading.
+    The raw diffs are dropped (they would weigh tens of MB); the highlights and details are kept."""
+    import json as _json
+    items = sorted(cache.values(), key=lambda r: r["commit"].get("date", ""), reverse=True)[:keep]
+    slim = {r["commit"]["sha"]: {**r, "files": [{k: v for k, v in f.items() if k != "patch"} for f in r.get("files") or []]}
+            for r in items}
+    try:
+        Path(path).parent.mkdir(parents=True, exist_ok=True)
+        Path(path).write_text(_json.dumps(slim, default=list), encoding="utf-8")
+    except (OSError, TypeError, ValueError):
+        pass
+
+
+def history_load(path) -> dict:
+    import json as _json
+    try:
+        data = _json.loads(Path(path).read_text(encoding="utf-8"))
+        return {k: v for k, v in data.items() if isinstance(v, dict) and "commit" in v and "details" in v}
+    except (OSError, ValueError, AttributeError):
+        return {}
 
 
 def github_get(url: str):
@@ -577,7 +663,7 @@ def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
     todo = key + cand[:LOCAL_DIFF_MAX_FILES]
     if len(todo) > 1:                          # fetch every revision in parallel; the loop below then reads the cache
         from concurrent.futures import ThreadPoolExecutor
-        fetched = 0
+        fetched, t0 = 0, time.time()
         with ThreadPoolExecutor(max_workers=LOCAL_DIFF_WORKERS) as pool:
             jobs = [pool.submit(raw_lines, ref, f["path"]) for f in todo for ref in (sha, parent_sha)]
             for fut in jobs:
@@ -588,6 +674,9 @@ def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
                 fetched += 1
                 if fetched % 10 == 0:
                     progress(0.2 + 0.55 * fetched / len(jobs), "p_diffs", n=fetched // 2, total=len(todo))
+    if len(todo) > 1:
+        print(DIM(f"  local diffs: {len(todo)} files, {2 * len(todo)} downloads in {time.time() - t0:.1f}s "
+                  f"({LOCAL_DIFF_WORKERS} workers)"))
     for n, f in enumerate(todo, 1):
         if n % 20 == 1 or n == len(todo):
             progress(0.75 + 0.1 * n / len(todo), "p_diffs", n=n, total=len(todo))
@@ -3045,6 +3134,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         if not subj.startswith("Weapon: "):
             continue
         keep = [n for n in notes if wkey.match(n.split(" ", 1)[0].rstrip(":")) or wkey.match(n.split(" ", 2)[1] if n.startswith("added ") else "")]
+        keep += [f"reworked ({m.group(1)} lines)" for n in notes for m in [re.match(r"^large change: (\+\d+/−\d+) lines", n)] if m]
         keep = [n for n in keep if not n.startswith(("added backGroundFactor",))][:4]
         if keep:
             wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
@@ -3261,6 +3351,17 @@ def revert_note(files: list, sha: str, parent_sha: str | None) -> list:
         lines.append(f"  - not part of the revert ({len(other)}): " + ", ".join(short[:8])
                      + (f", … (+{len(short) - 8})" if len(short) > 8 else ""))
     return lines
+
+
+def _group_label(subjects: list) -> str:
+    """Readable title for a group of subjects sharing one change (was always 'N units/files')."""
+    for pre, label in (("Weapon preset: ", "loadouts"), ("Weapon: ", "weapons"), ("Sensor: ", "sensors"),
+                       ("Entity templates: ", "entity templates"), ("Scene: ", "scenes"), ("Level: ", "levels")):
+        if all(x.startswith(pre) for x in subjects):
+            return f"{label} with the same change"
+    if all("." in x or "/" in x for x in subjects):
+        return "files with the same change"
+    return "vehicles / units with the same change"
 
 
 def _dedupe_names(line: str) -> str:
@@ -3703,7 +3804,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
                 # same change on many units (e.g. a hull magnetic moment on every ship):
                 # one section, the list of units as a compact last line
                 shown = ", ".join(subjects[:40]) + (f", … (+{len(subjects) - 40})" if len(subjects) > 40 else "")
-                title = f"{len(subjects)} units/files"
+                title = f"{len(subjects)} {_group_label(subjects)}"
                 while title in keep:            # two groups of the same size must not overwrite each other
                     title += " "
                 keep[title] = notes + [f"applies to: {shown}"]
