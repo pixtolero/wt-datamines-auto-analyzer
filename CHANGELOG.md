@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.11] - 2026-12-09
+
+### Added
+- **Discord as image**: a Preferences switch sends the highlights as PNG picture(s) (the cards of the GUI, one column, up to 25 cards per image) instead of embeds; falls back to embeds if there is no highlight or the rendering fails. GUI only.
+
 ## [1.5.10] - 2026-12-09
 
 ### Added

@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.10"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.11"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -115,6 +115,8 @@ DISCORD_WEBHOOK_URL = os.getenv("DATAMINE_DISCORD_WEBHOOK_URL", "")
 # Send only the "Highlights" (compact embed, no file lists / images / full analysis) to the webhook.
 DISCORD_MAX_MESSAGES = 6                  # a normal-mode alert never floods the channel with more messages
 DISCORD_FILE_MAX = 8 * 1024 * 1024        # attachments stay well under Discord's file size limit
+DISCORD_AS_IMAGE = False          # GUI option: send the highlights as PNG picture(s) instead of embeds
+DISCORD_RENDERER = None           # set by the GUI: callable(list of highlight lines) -> list of PNG bytes
 DISCORD_HIGHLIGHTS_ONLY = os.getenv("DATAMINE_DISCORD_HIGHLIGHTS_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
 STATE_FILE = Path(os.getenv("DATAMINE_STATE_FILE", Path.home() / ".cache" / "wt_datamine_last_sha.json"))
@@ -1167,12 +1169,44 @@ def send_discord_highlights(commit: dict, hl: list, attachments: list, color: in
     return post_discord_messages(discord_highlight_messages(commit, hl, len(attachments), color), attachments)
 
 
+def send_discord_pngs(commit: dict, pngs: list, attachments: list) -> bool:
+    """The highlights as picture(s) (the pictures cards of the GUI), one short text line above, then the images."""
+    import tempfile
+    title = (commit.get("message") or commit["sha"][:7]).splitlines()[0][:200]
+    head = f"**{title}** · [`{commit['sha'][:7]}`]({commit.get('url', '')})"
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            paths = []
+            for i, png in enumerate(pngs[:10]):
+                f = Path(tmp) / f"highlights-{i + 1}.png"
+                f.write_bytes(png)
+                paths.append(f)
+            if not _discord_post({"username": "WT Datamine Watch", "content": head[:1900]}, paths):
+                return False
+        if attachments:
+            time.sleep(0.6)
+            return _discord_post({"username": "WT Datamine Watch", "content": "🖼 **Images**"}, attachments)
+        return True
+    except (requests.RequestException, OSError) as exc:
+        print(RED(f"  Discord image post failed: {exc}"))
+        return False
+
+
 def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals: list,
                        truncated: bool, attachments: list[Path],
                        shop_details: dict | None = None, details: dict | None = None) -> bool:
     """Post one rich embed per interesting commit. Returns True on success.
     With DISCORD_HIGHLIGHTS_ONLY, only the highlights are sent (a commit without any sends nothing)."""
     hl_only = DISCORD_HIGHLIGHTS_ONLY and details is not None
+    img_hl = (details or {}).get("__highlights__") or []
+    if DISCORD_AS_IMAGE and DISCORD_RENDERER and img_hl:
+        try:
+            pngs = DISCORD_RENDERER(img_hl)
+        except Exception as exc:                     # fall back to embeds rather than losing the alert
+            print(RED(f"  Could not render the highlights image ({exc}), sending embeds."))
+            pngs = None
+        if pngs:
+            return send_discord_pngs(commit, pngs, highlight_attachments(commit["sha"], (details or {}).get("__images__") or []))
     if hl_only:
         hl = details.get("__highlights__") or []
         if not hl:

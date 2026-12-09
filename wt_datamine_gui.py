@@ -37,6 +37,7 @@ APP_VERSION = wt.__version__
 
 RELEASE_NOTES = (   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
     "<p>Fewer, more relevant highlights.</p><ul>"
+    "<li>Discord: send the highlights as a PNG image instead of embeds (Preferences)</li>"
     "<li>Update check, GitHub token, notification categories, commit history kept between sessions</li>"
     "<li>New loadouts / weapons / texts and gun-ammo changes as highlights</li>"
     "<li>Economy summary; weapons and modifications shown by their in-game names</li>"
@@ -278,7 +279,7 @@ STRINGS = {
         "bg_hint_body": "New commits will still trigger notifications. Open the app menu and choose Quit to exit completely.",
         "about_thanks": "Data & thanks",
         "about_gaijin": "Not affiliated with, or endorsed by, Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.",
-        "prefs_token": "GitHub token",
+        "prefs_png": "Send highlights as a PNG image", "prefs_png_sub": "Instead of embeds: one picture of all the highlight cards (the images follow). Falls back to embeds if there are none", "prefs_token": "GitHub token",
         "prefs_token_sub": "Raises the API limit from 60 to 5000 requests/hour (no permission needed)",
         "token_saved": "Token saved",
         "token_cleared": "Token removed",
@@ -367,7 +368,7 @@ STRINGS = {
         "bg_hint_body": "Les nouveaux commits déclencheront toujours une notification. Menu de l'app → Quitter pour fermer complètement.",
         "about_thanks": "Données & remerciements",
         "about_gaijin": "Non affilié à Gaijin Entertainment ni approuvé par celle-ci. War Thunder est une marque de Gaijin Entertainment.",
-        "prefs_token": "Jeton GitHub",
+        "prefs_png": "Envoyer les highlights en image PNG", "prefs_png_sub": "Au lieu des embeds : une image de toutes les cartes de highlights (les images suivent). Retour aux embeds s'il n'y en a pas", "prefs_token": "Jeton GitHub",
         "prefs_token_sub": "Passe la limite de l'API de 60 à 5000 requêtes/heure (aucune permission requise)",
         "token_saved": "Jeton enregistré",
         "token_cleared": "Jeton supprimé",
@@ -501,7 +502,7 @@ STRINGS = {
         "bg_hint_body": "I nuovi commit invieranno comunque notifiche. Menu dell'app → Esci per chiudere del tutto.",
         "about_thanks": "Dati e ringraziamenti",
         "about_gaijin": "Non affiliato né approvato da Gaijin Entertainment. War Thunder è un marchio di Gaijin Entertainment.",
-        "prefs_token": "Token GitHub",
+        "prefs_png": "Invia gli highlight come immagine PNG", "prefs_png_sub": "Al posto degli embed: un'immagine con tutte le schede degli highlight (seguono le immagini). Se non ce ne sono, usa gli embed", "prefs_token": "Token GitHub",
         "prefs_token_sub": "Porta il limite dell'API da 60 a 5000 richieste/ora (nessun permesso richiesto)",
         "token_saved": "Token salvato",
         "token_cleared": "Token rimosso",
@@ -635,7 +636,7 @@ STRINGS = {
         "bg_hint_body": "Los commits nuevos seguirán enviando notificaciones. Menú de la app → Salir para cerrar del todo.",
         "about_thanks": "Datos y agradecimientos",
         "about_gaijin": "No está afiliado ni respaldado por Gaijin Entertainment. War Thunder es una marca de Gaijin Entertainment.",
-        "prefs_token": "Token de GitHub",
+        "prefs_png": "Enviar los highlights como imagen PNG", "prefs_png_sub": "En lugar de embeds: una imagen con todas las tarjetas de highlights (las imágenes van después). Si no hay, se usan embeds", "prefs_token": "Token de GitHub",
         "prefs_token_sub": "Sube el límite de la API de 60 a 5000 solicitudes/hora (sin permisos)",
         "token_saved": "Token guardado",
         "token_cleared": "Token eliminado",
@@ -769,7 +770,7 @@ STRINGS = {
         "bg_hint_body": "Уведомления о новых коммитах продолжат приходить. Чтобы выйти полностью, выберите в меню «Выйти».",
         "about_thanks": "Данные и благодарности",
         "about_gaijin": "Не связано с Gaijin Entertainment и не одобрено ею. War Thunder — товарный знак Gaijin Entertainment.",
-        "prefs_token": "Токен GitHub",
+        "prefs_png": "Отправлять хайлайты картинкой PNG", "prefs_png_sub": "Вместо эмбедов: одна картинка со всеми карточками (изображения следом). Если хайлайтов нет, отправляются эмбеды", "prefs_token": "Токен GitHub",
         "prefs_token_sub": "Увеличивает лимит API с 60 до 5000 запросов в час (права не нужны)",
         "token_saved": "Токен сохранён",
         "token_cleared": "Токен удалён",
@@ -903,7 +904,7 @@ STRINGS = {
         "bg_hint_body": "Neue Commits lösen weiterhin Benachrichtigungen aus. Zum vollständigen Beenden im Menü „Beenden“ wählen.",
         "about_thanks": "Daten & Dank",
         "about_gaijin": "Nicht mit Gaijin Entertainment verbunden und nicht von ihr unterstützt. War Thunder ist eine Marke von Gaijin Entertainment.",
-        "prefs_token": "GitHub-Token",
+        "prefs_png": "Highlights als PNG-Bild senden", "prefs_png_sub": "Statt Embeds: ein Bild mit allen Highlight-Karten (die Bilder folgen). Ohne Highlights werden Embeds gesendet", "prefs_token": "GitHub-Token",
         "prefs_token_sub": "Hebt das API-Limit von 60 auf 5000 Anfragen/Stunde (keine Berechtigung nötig)",
         "token_saved": "Token gespeichert",
         "token_cleared": "Token entfernt",
@@ -975,6 +976,8 @@ def set_autostart(on: bool) -> bool:
 _cfg0 = load_config()
 if _cfg0.get("discord_highlights_only") is True:
     wt.DISCORD_HIGHLIGHTS_ONLY = True
+wt.DISCORD_RENDERER = discord_pngs
+wt.DISCORD_AS_IMAGE = _cfg0.get("discord_as_image") is True
 if isinstance(_cfg0.get("github_token"), str) and _cfg0["github_token"].strip():
     wt.apply_token(_cfg0["github_token"])
 if isinstance(_cfg0.get("discord_webhook"), str) and WEBHOOK_RE.match(_cfg0["discord_webhook"].strip()):
@@ -1113,7 +1116,7 @@ HL_COLORS = {"hl-new": "#2ec27e", "hl-br": "#e5a50a", "hl-event": "#3584e4", "hl
              "hl-img": "#62a0ea", "hl-pre": "#f5c211", "hl-snd": "#ff7800"}
 
 
-def lines_texture(widget: Gtk.Widget, lines: list):
+def lines_texture(widget: Gtk.Widget, lines: list, cols: int = 0):
     """Draw the highlight cards ourselves (Pango text + GSK nodes) instead of snapshotting the live
     widgets, which came out empty on some setups. Several columns when there are many cards."""
     from gi.repository import Graphene, Gsk, Pango
@@ -1126,7 +1129,7 @@ def lines_texture(widget: Gtk.Widget, lines: list):
     fg, bg = rgba("#ffffff" if dark else "#1e1e1e"), rgba("#242424" if dark else "#fafafa")
     card_bg = rgba("#ffffff" if dark else "#000000", 0.07)
     n, gap, pad, colw = len(lines), 12, 14, 640
-    cols = 1 if n <= 8 else 2 if n <= 24 else 3 if n <= 80 else 4
+    cols = cols or (1 if n <= 8 else 2 if n <= 24 else 3 if n <= 80 else 4)
 
     def layout(text, bold=False, width=0):
         lo = widget.create_pango_layout("")
@@ -1172,6 +1175,42 @@ def lines_texture(widget: Gtk.Widget, lines: list):
     if node is None:
         raise RuntimeError("empty render node")
     return widget.get_native().get_renderer().render_texture(node, rect)
+
+
+def discord_pngs(lines: list) -> list:
+    """PNG bytes of the highlight cards for the Discord webhook: one column, split into images of at most
+    25 cards. Rendering needs the GTK main thread, so a worker thread asks it and waits."""
+    win = APP_WINDOW[0] if APP_WINDOW else None
+    if win is None:
+        raise RuntimeError("no window to render with")
+
+    def render():
+        out = []
+        for i in range(0, len(lines), 25):
+            tex = lines_texture(win, lines[i:i + 25], cols=1)
+            out.append(bytes(tex.save_to_png_bytes().get_data()))
+        return out
+
+    if GLib.MainContext.default().is_owner():
+        return render()
+    box, done = {}, threading.Event()
+
+    def run():
+        try:
+            box["r"] = render()
+        except Exception as e:
+            box["e"] = e
+        done.set()
+        return False
+    GLib.idle_add(run)
+    if not done.wait(30):
+        raise RuntimeError("rendering timed out")
+    if "e" in box:
+        raise box["e"]
+    return box["r"]
+
+
+APP_WINDOW: list = []
 
 
 def put_image(win, texture) -> str:
@@ -1442,6 +1481,7 @@ class CommitRow(Adw.ActionRow):
 class Window(Adw.ApplicationWindow):
     def __init__(self, app):
         super().__init__(application=app, title=tr("app_title"), default_width=1100, default_height=720)
+        APP_WINDOW[:] = [self]
         self.rows: dict[str, CommitRow] = {}
         self.order: list = []              # commits, newest first (to rebuild the list on a language change)
         self.cache: dict[str, dict] = wt.history_load(HISTORY_FILE)   # analysed commits survive restarts
@@ -2394,6 +2434,9 @@ class Window(Adw.ApplicationWindow):
                                           active=wt.DISCORD_HIGHLIGHTS_ONLY)
         self._hl_only_row.connect("notify::active", self._on_hl_only_toggled)
         hook.add(self._hl_only_row)
+        png_row = Adw.SwitchRow(title=tr("prefs_png"), subtitle=tr("prefs_png_sub"), active=wt.DISCORD_AS_IMAGE)
+        png_row.connect("notify::active", self._on_png_toggled)
+        hook.add(png_row)
         test_row = Adw.ActionRow(title=tr("prefs_test"), subtitle=tr("prefs_test_sub"))
         test_btn = Gtk.Button(label=tr("prefs_test_btn"), valign=Gtk.Align.CENTER)
         test_btn.connect("clicked", self._on_test_discord)
@@ -2494,6 +2537,12 @@ class Window(Adw.ApplicationWindow):
     def _on_ver_notif_toggled(self, row, _):
         cfg = load_config()
         cfg["notify_versions"] = row.get_active()
+        save_config(cfg)
+
+    def _on_png_toggled(self, row, _):
+        wt.DISCORD_AS_IMAGE = row.get_active()
+        cfg = load_config()
+        cfg["discord_as_image"] = wt.DISCORD_AS_IMAGE
         save_config(cfg)
 
     def _on_hl_only_toggled(self, row, _):

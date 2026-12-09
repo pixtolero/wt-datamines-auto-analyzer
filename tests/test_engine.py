@@ -450,6 +450,37 @@ class Prefs(unittest.TestCase):
         self.assertNotIn("Authorization", wt.HEADERS)
 
 
+class DiscordImage(unittest.TestCase):
+    def test_highlights_go_out_as_pngs_when_enabled(self):
+        sent = []
+        orig = (wt._discord_post, wt.DISCORD_AS_IMAGE, wt.DISCORD_RENDERER, wt.DISCORD_WEBHOOK_URL)
+        wt._discord_post = lambda payload, paths=None: sent.append((payload, [p.name for p in paths or []])) or True
+        wt.DISCORD_AS_IMAGE, wt.DISCORD_WEBHOOK_URL = True, "https://discord.com/api/webhooks/1/x"
+        wt.DISCORD_RENDERER = lambda lines: [b"\x89PNG1", b"\x89PNG2"]
+        try:
+            commit = {"sha": "a" * 40, "message": "Title", "url": "u", "author": "x", "date": "2026-01-01"}
+            ok = wt.send_discord_alert(commit, {}, [], [], False, [], None, {"__highlights__": ["🆕 X"]})
+        finally:
+            wt._discord_post, wt.DISCORD_AS_IMAGE, wt.DISCORD_RENDERER, wt.DISCORD_WEBHOOK_URL = orig
+        self.assertTrue(ok)
+        self.assertEqual(len(sent), 1)
+        self.assertNotIn("embeds", sent[0][0])
+        self.assertEqual(sent[0][1], ["highlights-1.png", "highlights-2.png"])
+
+    def test_render_failure_falls_back_to_embeds(self):
+        sent = []
+        orig = (wt._discord_post, wt.DISCORD_AS_IMAGE, wt.DISCORD_RENDERER, wt.DISCORD_WEBHOOK_URL)
+        wt._discord_post = lambda payload, paths=None: sent.append(payload) or True
+        wt.DISCORD_AS_IMAGE, wt.DISCORD_WEBHOOK_URL = True, "https://discord.com/api/webhooks/1/x"
+        wt.DISCORD_RENDERER = lambda lines: 1 / 0
+        try:
+            commit = {"sha": "a" * 40, "message": "Title", "url": "u", "author": "x", "date": "2026-01-01"}
+            wt.send_discord_alert(commit, {}, [], [], False, [], None, {"__highlights__": ["🆕 X"]})
+        finally:
+            wt._discord_post, wt.DISCORD_AS_IMAGE, wt.DISCORD_RENDERER, wt.DISCORD_WEBHOOK_URL = orig
+        self.assertTrue(sent and "embeds" in sent[0])
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()
