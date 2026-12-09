@@ -499,6 +499,71 @@ class TechTreeAndLoadouts(unittest.TestCase):
         self.assertIn("updated vehicle art", hl[0])
 
 
+class Regression(unittest.TestCase):
+    """Offline replays of real commits (patches missing from the dump are not rebuilt): the highlights
+    must keep their shape, so a refactor cannot silently drop a category."""
+    EXPECT = {
+        "dump_2.62.0.25.json.gz": (("🧩", "🎨", "🖼️", "🧰", "🔫", "📝", "🔧", "🔊"),
+                                   ["ussr_t_80bv_rm", "m:us_agm_84h", "bullets: 183 → 210"]),
+        "dump_2.62.0.27.json.gz": (("🖼️", "🧰 New loadouts", "🧰 Removed loadouts", "🧰 New weapons", "🔫", "🚀", "🔧"),
+                                   ["30 frames 000–029", "f_35a_aim_120c_beast_mode", "bullets: 30 → 48 (+60%)",
+                                    "recoilMultiplier"]),
+        "dump_2.62.0.29.json.gz": (("🛒", "🧩", "🖼️", "📝"),
+                                   ["PRE-ORDER pack: F-4F KWS LV WTD 61", "germ_sub_type_9c_40", "j_35", "Garrison soldier"]),
+    }
+
+    def _highlights(self, name):
+        fx = load_fixture(name)
+        wt.raw_lines = lambda *_a: None
+        wt.fetch_raw_json = lambda *_a: None
+        return wt.detail_notes(fx["files"], fx["sha"], resolve_names=False, parent_sha=fx["parent"])["__highlights__"]
+
+    def test_every_dump_keeps_its_highlights(self):
+        for name, (icons, needles) in self.EXPECT.items():
+            hl = self._highlights(name)
+            text = "\n".join(hl)
+            for icon in icons:
+                with self.subTest(dump=name, icon=icon):
+                    self.assertTrue(any(l.startswith(icon) for l in hl), f"no {icon} highlight")
+            for needle in needles:
+                with self.subTest(dump=name, needle=needle):
+                    self.assertIn(needle, text)
+
+
+class MissionsAndFeatures(unittest.TestCase):
+    def _hl(self, out, icon):
+        return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]
+
+    def test_submarine_missions(self):
+        out = {"Missions": ['denmark_battle, dover_battle: + "spawnAtPeriscopeDepth": true',
+                            'enduring_confrontation: + "variables": {}; - "is_subs_play": false']}
+        self.assertIn("Denmark, Dover", self._hl(out, "🎯 Submarines spawn")[0])
+        self.assertIn("Enduring Confrontation", self._hl(out, "🎯 Submarine switch")[0])
+
+    def test_removed_targets_are_counted(self):
+        out = {"Missions": [f"eastern_europe_infcon: removed target (was t{i})" for i in range(5)]
+               + ["eastern_europe_infcon: added scoutRewardGraceTime: 10"]}
+        self.assertIn("5 targets removed; added scoutRewardGraceTime: 10", self._hl(out, "🎯 Eastern")[0])
+
+    def test_aircraft_features(self):
+        out = {"F-35A": ["removed hasAutomaticBayDoor0 (was true)", "removed hasAutomaticBayDoor1 (was true)",
+                         "hasArrestorControl: false → true"], "J-35": ["hasChutes: true → false"]}
+        hl = self._hl(out, "🛩️")[0]
+        self.assertIn("F-35A: automatic bay doors removed; arrestor control enabled", hl)
+        self.assertIn("J-35: chutes disabled", hl)
+
+    def test_rework_needs_several_categories(self):
+        many = [f"added x_dm{i}: armorThickness {i}" for i in range(8)] + [f"resolution: {i} → {i + 1}" for i in range(8)] + ["n"] * 15
+        out = {"MMPM": many, "Plain": ["armorThickness 1"] * 40}
+        hl = self._hl(out, "🛠")[0]
+        self.assertIn("MMPM — damage model, optics / sensors", hl)
+        self.assertNotIn("Plain", hl)
+
+    def test_self_rename_is_not_a_note(self):
+        patch = '-  "variables": {\n+  "variables": {}\n'
+        self.assertEqual(wt.mission_notes(patch), [])
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()

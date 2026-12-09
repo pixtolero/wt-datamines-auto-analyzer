@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.14"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.15"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -358,9 +358,9 @@ NOTIFY_CATEGORIES = {
     "br": ("📈", "📉", "🌳"),
     "images": ("🖼", "🎨"),
     "economy": ("💰",),
-    "weapons": ("🚀", "🧰", "🔫", "🔧"),
+    "weapons": ("🚀", "🧰", "🔫", "🔧", "🛩", "🛠"),
     "sounds": ("🔊",),
-    "texts": ("📝", "🏆", "🏷", "🏅", "🎁"),
+    "texts": ("📝", "🎯", "🏆", "🏷", "🏅", "🎁"),
 }
 
 
@@ -2556,7 +2556,8 @@ def mission_notes(patch: str) -> list:
         if m and m.group(1) == "-":
             prev = m.group(2)
         elif m and m.group(1) == "+" and prev:
-            out.append(f"{{{{{prev}}}}} → {{{{{m.group(2)}}}}}")
+            if prev != m.group(2):                      # "variables" → "variables" says nothing
+                out.append(f"{{{{{prev}}}}} → {{{{{m.group(2)}}}}}")
             prev = None
         elif not line.startswith("-"):
             prev = None
@@ -3133,6 +3134,59 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             up, down = sum(c > 0 for c in ch), sum(c < 0 for c in ch)
             bits.append(f"{lab}: {up}↑ {down}↓ (avg {sum(ch) / len(ch):+.1f}%)")
         hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]))
+    # Missions: group the readable changes per mission
+    mis: dict = {}
+    for n_ in out.get("Missions", []):
+        name, sep, rest = n_.partition(": ")
+        if sep:
+            mis.setdefault(name, []).append(rest)
+    peri = [k for k, v in mis.items() for r in v if '"spawnAtPeriscopeDepth": true' in r and r.startswith("+")]
+    peri = [x for k in peri for x in k.split(", ")]
+    if peri:
+        hl.append("🎯 Submarines spawn at periscope depth: " + ", ".join(
+            re.sub(r"_(battle|nbttl|nconq)$", "", x).replace("_", " ").title() for x in dict.fromkeys(peri)))
+    sub_sw = [x for k, v in mis.items() for r in v if '- "is_subs_play"' in r for x in k.split(", ")]
+    sub_sw += [k for k, v in mis.items() if any(r.startswith("removed switch is_subs_play") for r in v)]
+    if sub_sw:
+        hl.append("🎯 Submarine switch (is_subs_play) removed from the missions: " + ", ".join(
+            re.sub(r"_n2m$", "", x).replace("_", " ").title() for x in dict.fromkeys(sub_sw)))
+    for k, v in mis.items():
+        rem = [r for r in v if r.startswith("removed target")]
+        oth = [r for r in v if r.startswith("added ") and "→" not in r][:3]
+        if len(rem) >= 2 or (rem and oth):
+            hl.append(f"🎯 {k.replace('_', ' ').title()}: {len(rem)} targets removed" + (f"; {'; '.join(oth)}" if oth else ""))
+    # Aircraft features (arrestor hook, chutes, bay doors…) from the flight / damage model flags
+    feat: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Missions")) or subj.startswith("__"):
+            continue
+        bits = []
+        bays = [n for n in notes if re.match(r"^removed hasAutomaticBayDoor\d", n)]
+        if bays:
+            bits.append("automatic bay doors removed")
+        for n in notes:
+            m = re.match(r"^has(\w+): (true|false) → (true|false)$", n)
+            if m and not m.group(1).startswith("AutomaticBayDoor"):
+                what = re.sub(r"(?<=[a-z])(?=[A-Z])", " ", m.group(1)).lower()
+                bits.append(f"{what} {'enabled' if m.group(3) == 'true' else 'disabled'}")
+        if bits:
+            feat.setdefault("; ".join(bits), []).extend(x.strip("▄◄ ") for x in subj.split(", "))
+    if feat:
+        hl.append("🛩️ Aircraft features: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in list(feat.items())[:6]))
+    # Vehicles with a heavy rework: which parts changed
+    parts_re = (("damage model", r"(armorThickness|armorClass|_dm\b|dmPart|\bhp \d)"),
+                ("optics / sensors", r"(resolution|zoom|\bfov|distRange|velRange|altRange|sensor)"),
+                ("chassis / transmission", r"(momentOfInertia|CenterOfGravity|suspension|^ratio|dampening)"),
+                ("weapons / loadouts", r"^loadout changes"))
+    rew = []
+    for subj, notes in out.items():
+        if len(notes) < 30 or subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Missions", "Hangar")) or subj.startswith("__"):
+            continue
+        cats = [lab for lab, rx in parts_re if sum(bool(re.search(rx, n)) for n in notes) >= 6]
+        if len(cats) >= 2:
+            rew.append(f"{subj.strip('▄◄ ')} — {', '.join(cats)}")
+    if rew:
+        hl.append("🛠 Reworked vehicles: " + "; ".join(rew[:8]))
     # Tech tree: tier moves ("rank: 3 → 5"), same move grouped
     tiers: dict = {}
     for subj, notes in out.items():
@@ -3442,6 +3496,9 @@ def _dedupe_names(line: str) -> str:
         return "; ".join(
             (lambda h, sep, b: h + sep + uniq(b))(*it.rpartition(": ")) if "vehicle art" in it or it.startswith("🖼️ New vehicle art") else it
             for it in line.split("; "))
+    if line.startswith("🧰 New weapon"):
+        head, sep, names = line.partition(": ")
+        return head + sep + uniq(names)
     if line.startswith("🚀"):
         return "; ".join((lambda n, sep, rest: uniq(n) + sep + rest)(*it.partition(": ")) if i else
                          (lambda h, sep, rest: h + sep + (lambda n2, s2, r2: uniq(n2) + s2 + r2)(*rest.partition(": ")))(*it.partition(": "))
@@ -3610,6 +3667,9 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
                 continue
             for note in mn:
                 out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: {note}")
+            for key, val in re.findall(r'(?m)^-\s+"(is_subs_play)": (true|false)', patch):
+                if not re.search(r'(?m)^\+\s+"%s":' % re.escape(key), patch):
+                    out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: removed switch {key} (was {val})")
             if not mn:
                 bn = blk_notes(patch)
                 for n in bn:
@@ -3701,6 +3761,20 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
             lang_files.append(base)
     for section, notes in group_lang_items(lang_items).items():
         out.setdefault(section, []).extend(notes)
+    # missions edited in the SAME way (same changed lines) are reported once, with the lines shown
+    sig_groups: dict = {}
+    for grp, (n_files, adds, dels, kinds, lines) in ((k, tuple(v)) for k, v in mission_groups.items()):
+        small = adds + dels <= 6 * n_files and lines        # few lines: show them, group identical edits
+        sig = (tuple(sorted(set(lines))), ) if small else None
+        if sig is None:
+            out.setdefault("Missions", []).append(
+                f"{grp}: {n_files} file(s) edited (+{adds}/−{dels} lines)"
+                f"{' — ' + ', '.join(sorted(kinds)) if kinds else ''}")
+        else:
+            sig_groups.setdefault(sig, []).append(grp)
+    for (lines,), grps in sig_groups.items():
+        shown = "; ".join(lines[:4]) + (f"; … (+{len(lines) - 4})" if len(lines) > 4 else "")
+        out.setdefault("Missions", []).append(f"{', '.join(grps)}: {shown}")
     unlock_ids: dict = {}
     for f in files:
         if f["path"].endswith("char.vromfs.bin_u/config/unlocks.blkx") and f.get("patch"):
@@ -3724,13 +3798,17 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
         have = {k: v for k, v in names.items() if k in ph}
         extra = {x for x in ph if x[:2] in ("w:", "m:")}
         have.update(unit_display_names(sorted(ph - set(have) - extra), sha))
-        for pre, csvs, cand in (("w:", ("units_weaponry.csv",), lambda i: [i, f"{i}_sam", f"{i}_missile", f"weapons/{i}/short", f"weapons/{i}"]),
+        for pre, csvs, cand in (("w:", ("units_weaponry.csv",), lambda i: (lambda j: [i, j, f"{j}_sam", f"{i}_sam", f"{j}_missile", f"weapons/{j}/short", f"weapons/{i}/short",
+                                                                        f"weapons/{j}", f"weapons/{i}"])(re.sub(r"^\d+mm_|_user_cannon$", "", i))),
                                 ("m:", ("units_weaponry.csv", "units_modifications.csv"), lambda i: [f"modification/{i}", i])):
             ids = sorted(x[2:] for x in extra if x.startswith(pre))
             for csv in csvs:
                 got = lang_names(sha, csv, {i: cand(i) for i in ids if pre + i not in have})
                 have.update({pre + i: t for i, t in got.items()})
             have.update({pre + i: _pretty_id(i) for i in ids if pre + i not in have})
+            if pre == "w:":
+                for i in ids:
+                    have[pre + i] = re.sub(r"\s+User Cannon$", "", have[pre + i])
         names = {**names, **have}
     sub = lambda t: re.sub(r"\{\{([^}]+)\}\}", lambda m: names.get(m.group(1)) or m.group(1), t)
     renamed: dict = {}
@@ -3779,20 +3857,6 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
         if "performDelayed" in blob and "defer(" in blob:
             out["Game code"].append("pattern: guiScene.performDelayed(...) replaced by defer(...) "
                                     f"({len(re.findall(r'(?m)^-.*performDelayed', blob))} call sites)")
-    # missions edited in the SAME way (same changed lines) are reported once, with the lines shown
-    sig_groups: dict = {}
-    for grp, (n_files, adds, dels, kinds, lines) in ((k, tuple(v)) for k, v in mission_groups.items()):
-        small = adds + dels <= 6 * n_files and lines        # few lines: show them, group identical edits
-        sig = (tuple(sorted(set(lines))), ) if small else None
-        if sig is None:
-            out.setdefault("Missions", []).append(
-                f"{grp}: {n_files} file(s) edited (+{adds}/−{dels} lines)"
-                f"{' — ' + ', '.join(sorted(kinds)) if kinds else ''}")
-        else:
-            sig_groups.setdefault(sig, []).append(grp)
-    for (lines,), grps in sig_groups.items():
-        shown = "; ".join(lines[:4]) + (f"; … (+{len(lines) - 4})" if len(lines) > 4 else "")
-        out.setdefault("Missions", []).append(f"{', '.join(grps)}: {shown}")
     img_groups: dict = {}
     frames: dict = {}                      # animation frames: <dir>/<name>_NNN.png
     for f in files:

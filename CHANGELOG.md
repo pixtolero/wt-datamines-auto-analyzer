@@ -2,6 +2,16 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.15] - 2026-12-09
+
+### Added
+- Highlights: **missions** (submarines spawning at periscope depth, removed submarine switch, removed targets), **aircraft features** (arrestor hook, chutes, automatic bay doors…) and **reworked vehicles** (which parts changed: damage model, optics, chassis, loadouts).
+- GTK smoke tests (CI job under xvfb, informative) and regression tests on the three latest real dumps.
+
+### Changed
+- Weapon names: "User Cannon" and the caliber prefix are dropped; duplicates removed in the new-weapons card.
+- Missions no longer report meaningless "variables → variables" notes.
+
 ## [1.5.14] - 2026-12-09
 
 ### Added

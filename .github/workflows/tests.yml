@@ -22,3 +22,17 @@ jobs:
         run: python -m py_compile wt_datamine_watch.py wt_datamine_gui.py wt_datamine_tray.py
       - name: Unit tests
         run: python -m unittest discover -s tests -v
+
+  gui:
+    # GTK smoke tests under a virtual display (card rendering, Discord PNGs, clipboard fallback, start-up).
+    # Informative only: a failure here does not block a release.
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install GTK 4 / libadwaita and xvfb
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y xvfb python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-requests
+      - name: GUI smoke tests
+        run: xvfb-run -a /usr/bin/python3 -m unittest tests.test_gui -v
