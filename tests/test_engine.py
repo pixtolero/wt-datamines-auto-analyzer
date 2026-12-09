@@ -483,6 +483,22 @@ class DiscordImage(unittest.TestCase):
         self.assertTrue(sent and "embeds" in sent[0])
 
 
+class TechTreeAndLoadouts(unittest.TestCase):
+    def test_tier_move_and_loadouts(self):
+        out = {"Tang": ["rank: 3 → 5"], "XXI": ["rank: 3 → 5"],
+               "J-35": ["loadout changes — loadouts: a, b (+2); weapons: x"],
+               "F-16": ["loadout changes — loadouts: c, d (+2)"]}
+        hl = wt.build_highlights([], {}, {}, {}, [], {}, out)
+        self.assertIn("🌳 Tech tree: Tang, XXI: tier III → V", hl)
+        lo = [h for h in hl if h.startswith("🧰 Loadout")][0]
+        self.assertIn("J-35, F-16: 4 loadouts changed", lo)
+
+    def test_updated_art(self):
+        files = [{"path": "atlases.vromfs.bin_u/units/germ_jagdtiger.png", "status": "modified", "patch": ""}]
+        hl = [h for h in wt.build_highlights(files, {}, {}, {}, [], {}, {}) if h.startswith("🖼")]
+        self.assertIn("updated vehicle art", hl[0])
+
+
 class I18n(unittest.TestCase):
     def test_progress_and_export_strings_exist_in_every_language(self):
         strings = gui_strings()

@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.13"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.14"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -355,7 +355,7 @@ def apply_token(token: str) -> None:
 # Notification categories: which kinds of highlights the person wants to hear about
 NOTIFY_CATEGORIES = {
     "vehicles": ("🆕", "🚂", "🛒", "🎉", "🪖", "🛰"),
-    "br": ("📈", "📉"),
+    "br": ("📈", "📉", "🌳"),
     "images": ("🖼", "🎨"),
     "economy": ("💰",),
     "weapons": ("🚀", "🧰", "🔫", "🔧"),
@@ -3068,6 +3068,13 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
              or re.search(r"(?:^|/)tex\.vromfs\.bin_u/(?:tanks|aircrafts|helicopters|ships|boats)/([\w]+)\.png$", p_))
         if m and not m.group(1).startswith(("frame_", "cardicon_")):
             art.setdefault(m.group(1), []).append(p_)
+    upd: dict = {}                                           # art that was replaced (same file, new picture)
+    for f in files:
+        if f.get("status") == "modified" and _IMG_EXT_RE.search(f["path"]):
+            m = (re.search(r"(?:^|/)atlases\.vromfs\.bin_u/units/([\w]+)\.png$", f["path"])
+                 or re.search(r"(?:^|/)tex\.vromfs\.bin_u/(?:tanks|aircrafts|helicopters|ships|boats)/([\w]+)\.png$", f["path"]))
+            if m:
+                upd.setdefault(m.group(1), []).append(f["path"])
     img_items = []                                           # all the images in ONE highlight card
     if frames:
         seq: dict = {}
@@ -3090,6 +3097,8 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         for n_, names_ in sorted(by_n.items(), key=lambda kv: -len(kv[1])):
             img_items.append(f"vehicle art ({n_} file{'s' if n_ > 1 else ''} each: icon / tech tree / statcard): "
                              + ", ".join(names_))
+    if upd:
+        img_items.append("updated vehicle art (tech tree / statcard): " + ", ".join(ph(e) for e in upd))
     if len(img_items) == 1:                                  # a single kind: its name is the title (", " list)
         lab, _, body = img_items[0].partition(": ")
         hl.append(f"🖼️ New {lab}: {body}")
@@ -3124,6 +3133,28 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             up, down = sum(c > 0 for c in ch), sum(c < 0 for c in ch)
             bits.append(f"{lab}: {up}↑ {down}↓ (avg {sum(ch) / len(ch):+.1f}%)")
         hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]))
+    # Tech tree: tier moves ("rank: 3 → 5"), same move grouped
+    tiers: dict = {}
+    for subj, notes in out.items():
+        for n in notes:
+            m = re.match(r"^rank: (\d+) → (\d+)$", n)
+            if m:
+                tiers.setdefault((int(m.group(1)), int(m.group(2))), []).append(subj)
+    for (a, b), subs in tiers.items():
+        hl.append(f"🌳 Tech tree: {', '.join(dict.fromkeys(subs))}: tier {ROMAN.get(a, a)} → {ROMAN.get(b, b)}")
+    # Loadout changes per vehicle, vehicles with the same change grouped
+    lo: dict = {}
+    for subj, notes in out.items():
+        for n in notes:
+            if n.startswith("loadout changes — "):
+                segs = [x for x in n[len("loadout changes — "):].split("; ") if x.startswith("loadout")]
+                m = re.match(r"^loadouts?: (.*?)(?: \(\+(\d+)\))?$", segs[0]) if segs else None
+                cnt = len(m.group(1).split(", ")) + int(m.group(2) or 0) if m else 0
+                key = f"{cnt} loadout{'s' if cnt != 1 else ''} changed" if cnt else "weapons / pylons changed"
+                lo.setdefault(key, []).extend(x.strip("▄◄ ") for x in subj.split(", "))
+    if lo:
+        items = [f"{', '.join(list(dict.fromkeys(v))[:6])}: {k}" for k, v in list(lo.items())[:6]]
+        hl.append("🧰 Loadout changes: " + "; ".join(items) + (f" (+{len(lo) - 6} more)" if len(lo) > 6 else ""))
     # New / removed loadouts (weapon presets) and new weapons
     for pre, label in (("Weapon preset: ", "loadout"), ("Weapon: ", "weapon")):
         for verb, mark in (("added file", "New"), ("removed file", "Removed")):

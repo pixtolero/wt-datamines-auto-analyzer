@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.14] - 2026-12-09
+
+### Added
+- Highlights: **tech tree tier moves** (🌳), **loadout changes per vehicle** grouped by size (🧰) and **updated vehicle art** (replaced pictures) in the images card.
+
 ## [1.5.13] - 2026-12-09
 
 ### Changed
