@@ -2,6 +2,13 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.13] - 2026-12-09
+
+### Changed
+- Discord: the webhook's own name and avatar are used (the "WT Datamine Watch" name is no longer forced).
+- The PNG highlights message no longer carries a commit link (only the title and short id).
+- The refresh button tooltip says it forces the detection of new commits.
+
 ## [1.5.12] - 2026-12-09
 
 ### Fixed

@@ -465,6 +465,8 @@ class DiscordImage(unittest.TestCase):
         self.assertTrue(ok)
         self.assertEqual(len(sent), 1)
         self.assertNotIn("embeds", sent[0][0])
+        self.assertNotIn("http", sent[0][0]["content"])
+        self.assertNotIn("username", sent[0][0])
         self.assertEqual(sent[0][1], ["highlights-1.png", "highlights-2.png"])
 
     def test_render_failure_falls_back_to_embeds(self):

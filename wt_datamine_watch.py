@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.12"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.13"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -1086,12 +1086,12 @@ def post_discord_messages(messages: list, attachments: list) -> bool:
     attachments above the embeds of the same message, so this keeps the images after the text."""
     try:
         for i, embeds in enumerate(messages):
-            if not _discord_post({"username": "WT Datamine Watch", "embeds": embeds}):
+            if not _discord_post({"embeds": embeds}):
                 return False
             if i < len(messages) - 1 or attachments:
                 time.sleep(0.6)                                  # stay far from the webhook rate limit
         if attachments:
-            return _discord_post({"username": "WT Datamine Watch", "content": "🖼 **Images**"}, attachments)
+            return _discord_post({"content": "🖼 **Images**"}, attachments)
         return True
     except requests.RequestException as exc:
         print(RED(f"  Discord webhook unreachable: {exc}"))
@@ -1173,7 +1173,7 @@ def send_discord_pngs(commit: dict, pngs: list, attachments: list) -> bool:
     """The highlights as picture(s) (the pictures cards of the GUI), one short text line above, then the images."""
     import tempfile
     title = (commit.get("message") or commit["sha"][:7]).splitlines()[0][:200]
-    head = f"**{title}** · [`{commit['sha'][:7]}`]({commit.get('url', '')})"
+    head = f"**{title}** · `{commit['sha'][:7]}`"          # no link: Discord would add a preview under the image
     try:
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
@@ -1181,11 +1181,11 @@ def send_discord_pngs(commit: dict, pngs: list, attachments: list) -> bool:
                 f = Path(tmp) / f"highlights-{i + 1}.png"
                 f.write_bytes(png)
                 paths.append(f)
-            if not _discord_post({"username": "WT Datamine Watch", "content": head[:1900]}, paths):
+            if not _discord_post({"content": head[:1900]}, paths):
                 return False
         if attachments:
             time.sleep(0.6)
-            return _discord_post({"username": "WT Datamine Watch", "content": "🖼 **Images**"}, attachments)
+            return _discord_post({"content": "🖼 **Images**"}, attachments)
         return True
     except (requests.RequestException, OSError) as exc:
         print(RED(f"  Discord image post failed: {exc}"))
