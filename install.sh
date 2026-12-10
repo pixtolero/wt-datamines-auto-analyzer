@@ -50,13 +50,14 @@ uninstall() {
 case "${1:-}" in
     --uninstall)
         uninstall
-        echo "Settings ($CONFIG_HOME/wt_datamine_gui.json), state ($CACHE_HOME/wt_datamine_last_sha.json) and any autostart entry were kept; use --purge to remove them."
+        echo "Settings ($CONFIG_HOME/wt-datamines), data, state, cache and any autostart entry were kept; use --purge to remove them."
         exit 0
         ;;
     --purge)
         uninstall
-        rm -f "$CONFIG_HOME/wt_datamine_gui.json" "$CACHE_HOME/wt_datamine_last_sha.json" "$AUTOSTART_FILE"
-        echo "Settings, state and autostart entry removed."
+        rm -rf "$CONFIG_HOME/wt-datamines" "$DATA_HOME/wt-datamines" "${XDG_STATE_HOME:-$HOME/.local/state}/wt-datamines" "$CACHE_HOME/wt-datamines"
+        rm -f "$AUTOSTART_FILE"
+        echo "Settings, data, state, cache and autostart entry removed."
         exit 0
         ;;
     -h|--help)

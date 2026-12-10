@@ -5,7 +5,7 @@
 
 Requires: python3-gi, gir1.2-gtk-4.0, gir1.2-adw-1 (libadwaita >= 1.5 for Adw.AlertDialog), requests.
 Config is the same as the CLI (DATAMINE_DISCORD_WEBHOOK_URL, GITHUB_TOKEN, DATAMINE_POLL_INTERVAL, ...),
-but the sync interval and a custom Discord webhook can also be set in Preferences (saved in ~/.config/wt_datamine_gui.json);
+but the sync interval and a custom Discord webhook can also be set in Preferences (saved in ~/.config/wt-datamines/config.json);
 the GUI shares the CLI state file, so a commit alerted by one is not alerted again by the other.
 """
 import contextlib
@@ -167,8 +167,9 @@ def send_discord(res: dict) -> bool:
 
 import json  # noqa: E402
 
-CONFIG_FILE = Path.home() / ".config" / "wt_datamine_gui.json"
-HISTORY_FILE = Path(GLib.get_user_cache_dir()) / "wt-datamines" / "history.json"
+wt.migrate_legacy_paths()                 # settings, state and cache of the old layouts move to the XDG folders
+CONFIG_FILE = wt.CONFIG_DIR / "config.json"
+HISTORY_FILE = wt.CACHE_DIR / "history.json"
 NOTIFY_CAT_ORDER = ("vehicles", "br", "images", "economy", "weapons", "sounds", "texts", "other")
 LANGS = [("en", "English"), ("fr", "Français"), ("it", "Italiano"), ("es", "Español"), ("ru", "Русский"), ("de", "Deutsch")]
 

@@ -633,3 +633,28 @@ class TranslateAndSearch(unittest.TestCase):
         self.assertEqual([h["sha"] for h in hits], ["b", "a"])
         self.assertEqual(wt.search_history(cache, "leclerc", exclude="b")[0]["sha"], "a")
         self.assertEqual(wt.search_history(cache, ""), [])
+
+
+class Paths(unittest.TestCase):
+    def test_xdg_dirs_and_migration(self):
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            t = pathlib.Path(t)
+            self.assertEqual(wt.CONFIG_DIR.name, "wt-datamines")
+            self.assertNotIn("PixtoMonitor", str(wt.STATE_FILE))
+            (t / "old").mkdir()
+            (t / "old" / "a.json").write_text("{}")
+            (t / "old" / "dir").mkdir()
+            (t / "old" / "dir" / "x").write_text("x")
+            (t / "new").mkdir()
+            (t / "new" / "kept").write_text("mine")
+            moves = [(t / "old" / "a.json", t / "n" / "sub" / "a.json"),
+                     (t / "old" / "dir", t / "n" / "dir"),
+                     (t / "old" / "missing", t / "n" / "m"),
+                     (t / "old" / "a.json", t / "new" / "kept")]
+            done = wt.migrate_legacy_paths(moves)
+            self.assertEqual(len(done), 2)
+            self.assertTrue((t / "n" / "sub" / "a.json").exists())
+            self.assertTrue((t / "n" / "dir" / "x").exists())
+            self.assertEqual(wt.migrate_legacy_paths(moves), [])
+            self.assertEqual((t / "new" / "kept").read_text(), "mine")

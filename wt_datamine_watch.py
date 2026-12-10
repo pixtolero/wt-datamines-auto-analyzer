@@ -6,11 +6,11 @@ BATTLE RATING changes, localization hints, NEW IMAGES) both in the terminal
 (Discord-embed style) and to a Discord webhook.
 
 SETUP — Discord webhook:
-    Add this line to your PixtoMonitor .env (and do NOT commit that file):
+    Add this line to ~/.config/wt-datamines/.env (and do NOT commit that file):
         DATAMINE_DISCORD_WEBHOOK_URL=https://discord.com/api/webhooks/...
 
 All changed images (*.jpg/.png/.webp/.dds, added AND modified) are downloaded
-to /home/pixtolero/PixtoMonitor/wt_pics/<commit-sha>/ and the first ones are
+to ~/.local/share/wt-datamines/pics/<commit-sha>/ and the first ones are
 attached to the Discord alert (max 3 files, 8 MB total).
 
 Anti-duplicate: every commit already sent to Discord is recorded in the state
@@ -50,14 +50,14 @@ Usage:
     python wt_datamine_watch.py --forget-ledger  # reset the dedup ledger (re-send everything)
     python wt_datamine_watch.py --commit <sha|url> [--dump] [--discord]
                                                  # analyse ONE commit now; --dump saves the raw commit
-                                                 # (files + patches) to ~/PixtoMonitor/datamine_dumps/<sha8>.json
+                                                 # (files + patches) to ~/.local/share/wt-datamines/dumps/<sha8>.json
 
 Dependencies (Arch/CachyOS):
     sudo pacman -S python-requests
 
 Optional:
     export DATAMINE_POLL_INTERVAL=900
-    export DATAMINE_PICS_DIR=/custom/path   # default: ~/PixtoMonitor/wt_pics
+    export DATAMINE_PICS_DIR=/custom/path   # default: ~/.local/share/wt-datamines/pics
 """
 
 import argparse
@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.19"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.20"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -87,13 +87,60 @@ API_BASE = f"https://api.github.com/repos/{REPO}"
 RAW_BASE = f"https://raw.githubusercontent.com/{REPO}/{BRANCH}"
 REPO_URL = f"https://github.com/{REPO}"
 
+# Where the app keeps its files (XDG base directories):
+#   config  ~/.config/wt-datamines/       config.json (GUI settings), .env
+#   data    ~/.local/share/wt-datamines/  pics/ (downloaded images), dumps/ (raw commits)
+#   state   ~/.local/state/wt-datamines/  last_sha.json (last commit + dedup ledger), watch.log
+#   cache   ~/.cache/wt-datamines/        repo/ (local git clone), history.json (analysed commits)
+APP_DIRNAME = "wt-datamines"
+
+
+def _xdg(var: str, default: str) -> Path:
+    base = os.environ.get(var)
+    return (Path(base) if base and os.path.isabs(base) else Path.home() / default) / APP_DIRNAME
+
+
+CONFIG_DIR = _xdg("XDG_CONFIG_HOME", ".config")
+DATA_DIR = _xdg("XDG_DATA_HOME", ".local/share")
+STATE_DIR = _xdg("XDG_STATE_HOME", ".local/state")
+CACHE_DIR = _xdg("XDG_CACHE_HOME", ".cache")
+LEGACY_DIRS = (Path.home() / "PixtoMonitor",)     # old layout, still read (.env) and migrated
+
+
+def legacy_moves() -> list:
+    """[(old, new)] files and folders of the previous layouts that belong in the XDG folders now."""
+    h, cfg = Path.home(), Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config")
+    cache = Path(os.environ.get("XDG_CACHE_HOME") or Path.home() / ".cache")
+    out = [(cfg / "wt_datamine_gui.json", CONFIG_DIR / "config.json"),
+           (cache / "wt_datamine_last_sha.json", STATE_DIR / "last_sha.json"),
+           (cache / "wt_datamine" / "repo", CACHE_DIR / "repo")]
+    for d in LEGACY_DIRS:
+        out += [(d / ".env", CONFIG_DIR / ".env"), (d / "wt_pics", DATA_DIR / "pics"),
+                (d / "datamine_dumps", DATA_DIR / "dumps"), (d / "logs" / "wt_datamine_watch.log", STATE_DIR / "watch.log")]
+    return out
+
+
+def migrate_legacy_paths(moves: list | None = None) -> list:
+    """Move what exists at an old location to the new one (never overwrites). Returns the moves done."""
+    import shutil
+    done = []
+    for old, new in moves if moves is not None else legacy_moves():
+        try:
+            if old.exists() and not new.exists():
+                new.parent.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(old), str(new))
+                done.append((old, new))
+        except OSError:
+            pass
+    return done
+
+
 # Load .env FIRST so GITHUB_TOKEN / webhooks are visible everywhere below.
-PROJECT_PATH = Path(os.getenv("PIXTO_MONITOR_PATH", Path.home() / "PixtoMonitor"))
 
 
 def load_env_file() -> None:
-    """Load KEY=VALUE pairs from ~/.env then PROJECT_PATH/.env (no override)."""
-    for candidate in (Path.home() / ".env", PROJECT_PATH / ".env"):
+    """Load KEY=VALUE pairs from the config folder's .env, then ~/.env (no override)."""
+    for candidate in (CONFIG_DIR / ".env", Path.home() / ".env", *(d / ".env" for d in LEGACY_DIRS)):
         if not candidate.exists():
             continue
         try:
@@ -273,13 +320,13 @@ DISCORD_AS_IMAGE = False          # GUI option: send the highlights as PNG pictu
 DISCORD_RENDERER = None           # set by the GUI: callable(list of highlight lines) -> list of PNG bytes
 DISCORD_HIGHLIGHTS_ONLY = os.getenv("DATAMINE_DISCORD_HIGHLIGHTS_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
-STATE_FILE = Path(os.getenv("DATAMINE_STATE_FILE", Path.home() / ".cache" / "wt_datamine_last_sha.json"))
+STATE_FILE = Path(os.getenv("DATAMINE_STATE_FILE", STATE_DIR / "last_sha.json"))
 POLL_INTERVAL = int(os.getenv("DATAMINE_POLL_INTERVAL", "900"))  # 15 min in --loop mode
 HTTP_TIMEOUT = 30
 BOX_MAX_WIDTH = 100
-PICS_DIR = Path(os.getenv("DATAMINE_PICS_DIR", PROJECT_PATH / "wt_pics"))
+PICS_DIR = Path(os.getenv("DATAMINE_PICS_DIR", DATA_DIR / "pics"))
 
-DUMP_DIR = Path(os.getenv("DATAMINE_DUMP_DIR", PROJECT_PATH / "datamine_dumps"))
+DUMP_DIR = Path(os.getenv("DATAMINE_DUMP_DIR", DATA_DIR / "dumps"))
 DUMP_PATCH_MAX = 150_000      # chars kept per file patch in a dump (a lang csv line = ~1.5 KB)
 DUMP_TOTAL_MAX = 3_000_000    # chars of patches kept per dump (a big update commit is huge)
 
@@ -679,7 +726,7 @@ FILES_MAX_PAGES = 10     # GitHub hard limit: 3000 files per commit
 
 LARGE_COMMITS: dict = {}        # sha -> lines to show: GitHub gave no (or a capped) file list for this commit
 
-GIT_CACHE_DIR = Path(os.environ.get("DATAMINE_GIT_DIR", str(Path.home() / ".cache" / "wt_datamine" / "repo")))
+GIT_CACHE_DIR = Path(os.environ.get("DATAMINE_GIT_DIR", str(CACHE_DIR / "repo")))
 GIT_MAX_PATCHES = int(os.environ.get("DATAMINE_GIT_MAX_PATCHES", "2500"))
 GIT_MAX_PATCH_CHARS = 2_000_000     # a single diff bigger than this is treated like GitHub does: no patch
 GIT_DISABLED = os.environ.get("DATAMINE_NO_GIT", "") not in ("", "0")
@@ -4617,7 +4664,7 @@ def poll_once(download_enabled: bool = True, discord_enabled: bool = True,
 # --------------------------------------------------------------------------- #
 
 CRON_MARK = "# wt_datamine_watch (managed by --install-cron)"
-CRON_LOG = Path(os.getenv("DATAMINE_CRON_LOG", PROJECT_PATH / "logs" / "wt_datamine_watch.log"))
+CRON_LOG = Path(os.getenv("DATAMINE_CRON_LOG", STATE_DIR / "watch.log"))
 CRON_LOG_MAX = 2 * 1024 * 1024       # rotated to .1 beyond this size
 CRON_LOCK = STATE_FILE.with_suffix(".lock")
 
@@ -4664,7 +4711,7 @@ def cron_install(minutes: int) -> int:
     if not (os.getenv("GITHUB_TOKEN") and (os.getenv("DATAMINE_DISCORD_WEBHOOK_URL")
                                            or os.getenv("DISCORD_WEBHOOK_URL"))):
         print(YELLOW("Reminder: cron has no shell environment — put GITHUB_TOKEN and the webhook in "
-                     f"{PROJECT_PATH / '.env'} (or ~/.env), they are read from there."))
+                     f"{CONFIG_DIR / '.env'} (or ~/.env), they are read from there."))
     return 0
 
 
@@ -4718,6 +4765,7 @@ def cron_run(args) -> int:
 
 
 def main() -> None:
+    migrate_legacy_paths()
     parser = argparse.ArgumentParser(description="War Thunder datamine repo watcher (terminal + Discord)")
     parser.add_argument("--version", action="version", version=f"wt-datamines-auto-analyzer {__version__}")
     parser.add_argument("--loop", action="store_true", help="run continuously")

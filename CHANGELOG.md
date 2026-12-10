@@ -2,6 +2,14 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.20] - 2026-12-10
+
+### Changed
+- Files now live in the XDG folders (`~/.config`, `~/.local/share`, `~/.local/state`, `~/.cache`, each under `wt-datamines/`); `XDG_*_HOME` is honoured. No more `~/PixtoMonitor`.
+- Settings, state, clone, images, dumps, log and `.env` from earlier versions are moved automatically on first launch (nothing is overwritten).
+- `PIXTO_MONITOR_PATH` is gone; `DATAMINE_PICS_DIR`, `DATAMINE_DUMP_DIR`, `DATAMINE_STATE_FILE`, `DATAMINE_GIT_DIR` still override the defaults.
+- `install.sh --purge` removes the new folders.
+
 ## [1.5.19] - 2026-12-10
 
 ### Changed

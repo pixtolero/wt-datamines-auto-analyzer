@@ -106,7 +106,7 @@ rm -rf ~/.local/share/wt-datamines-auto-analyzer ~/.local/bin/wt-datamines-auto-
 rm -f ~/.local/share/applications/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop
 rm -f ~/.local/share/icons/hicolor/*/apps/io.github.pixtolero.WtDataminesAutoAnalyzer.png
 rm -f ~/.config/autostart/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop
-rm -f ~/.config/wt_datamine_gui.json ~/.cache/wt_datamine_last_sha.json     # optional: settings and state
+rm -rf ~/.config/wt-datamines ~/.local/share/wt-datamines ~/.local/state/wt-datamines ~/.cache/wt-datamines   # optional: settings, data, state, cache
 ```
 
 ## Usage
@@ -131,9 +131,23 @@ wt-datamines-watch --forget-ledger          # reset the "already alerted" ledger
 wt-datamines-watch --help                   # all options
 ```
 
+## Where the files go
+
+The app follows the XDG base directories (`XDG_CONFIG_HOME`, `XDG_DATA_HOME`, `XDG_STATE_HOME`, `XDG_CACHE_HOME` are honoured):
+
+| What | Where |
+|---|---|
+| GUI settings (language, webhook, token…) | `~/.config/wt-datamines/config.json` |
+| `.env` read by the CLI (`GITHUB_TOKEN`, webhook; `~/.env` works too) | `~/.config/wt-datamines/.env` |
+| Downloaded images / raw commit dumps | `~/.local/share/wt-datamines/pics/`, `…/dumps/` |
+| Last analysed commit + dedup ledger, cron log | `~/.local/state/wt-datamines/last_sha.json`, `watch.log` |
+| Local git clone, history of analysed commits | `~/.cache/wt-datamines/repo/`, `history.json` |
+
+Files from older versions are moved there automatically on first launch.
+
 ## Configuration
 
-The GUI saves its settings in `~/.config/wt_datamine_gui.json` (language, sync interval, notifications, background, your Discord webhook). The file is restricted to your user because it can hold the webhook URL. These settings win over the environment variables below for the GUI; the command line only reads the environment.
+The GUI saves its settings in `~/.config/wt-datamines/config.json` (language, sync interval, notifications, background, your Discord webhook). The file is restricted to your user because it can hold the webhook URL. These settings win over the environment variables below for the GUI; the command line only reads the environment.
 
 | Env var | Default | Meaning |
 |---|---|---|
@@ -141,10 +155,9 @@ The GUI saves its settings in `~/.config/wt_datamine_gui.json` (language, sync i
 | `DATAMINE_DISCORD_WEBHOOK_URL` | *(none)* | Discord webhook for alerts (`DISCORD_WEBHOOK_URL` also works). In the GUI you can set your own in Preferences instead. |
 | `DATAMINE_DISCORD_HIGHLIGHTS_ONLY` | *(off)* | `1` sends only the highlights to Discord: all of them, as text in one coloured embed per category (new vehicles, BR changes, pre-orders, vehicle models, events, skins, sounds…), split over several messages when Discord's limits require it, then the relevant images (a commit without any highlight sends nothing). In the GUI: *Highlights only* in the Discord section of Preferences. |
 | `DATAMINE_POLL_INTERVAL` | `900` | Seconds between polls (GUI: *Sync interval* in Preferences, minimum 1 minute). |
-| `DATAMINE_STATE_FILE` | `~/.cache/wt_datamine_last_sha.json` | Last analysed commit + "already alerted" ledger, shared by the GUI and the CLI. |
-| `PIXTO_MONITOR_PATH` | `~/PixtoMonitor` | Base folder for downloaded images, dumps and cron logs. |
-| `DATAMINE_PICS_DIR` | `$PIXTO_MONITOR_PATH/wt_pics` | Where changed images are downloaded (one folder per commit). |
-| `DATAMINE_DUMP_DIR` | `$PIXTO_MONITOR_PATH/datamine_dumps` | Where `--commit --dump` saves raw commits. |
+| `DATAMINE_STATE_FILE` | `~/.local/state/wt-datamines/last_sha.json` | Last analysed commit + "already alerted" ledger, shared by the GUI and the CLI. |
+| `DATAMINE_PICS_DIR` | `~/.local/share/wt-datamines/pics` | Where changed images are downloaded (one folder per commit). |
+| `DATAMINE_DUMP_DIR` | `~/.local/share/wt-datamines/dumps` | Where `--commit --dump` saves raw commits. |
 | `DATAMINE_MAX_SECTIONS` | `300` | Maximum number of sections shown for a very large commit. |
 | `DATAMINE_GUI_MAX_IMAGES` | `48` | Maximum thumbnails per commit in the GUI. |
 
