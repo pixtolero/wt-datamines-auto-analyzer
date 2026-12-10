@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.18"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.19"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -1369,12 +1369,15 @@ def send_discord_pngs(commit: dict, pngs: list, attachments: list) -> bool:
     try:
         with tempfile.TemporaryDirectory() as tmp:
             paths = []
-            for i, png in enumerate(pngs[:10]):
+            for i, png in enumerate(pngs):
                 f = Path(tmp) / f"highlights-{i + 1}.png"
                 f.write_bytes(png)
                 paths.append(f)
-            if not _discord_post({"content": head[:1900]}, paths):
-                return False
+            for k in range(0, len(paths), 10):               # Discord accepts 10 files per message
+                if k:
+                    time.sleep(0.6)
+                if not _discord_post({"content": head[:1900]} if k == 0 else {}, paths[k:k + 10]):
+                    return False
         if attachments:
             time.sleep(0.6)
             return _discord_post({"content": "🖼 **Images**"}, attachments)

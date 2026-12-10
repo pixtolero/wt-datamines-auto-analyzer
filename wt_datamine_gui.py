@@ -1143,18 +1143,29 @@ def lines_texture(widget: Gtk.Widget, lines: list, cols: int = 0):
     return widget.get_native().get_renderer().render_texture(node, rect)
 
 
+DISCORD_IMG_MAX_H = 1600      # px: taller pictures get cropped in the chat and become unreadable
+
+
 def discord_pngs(lines: list) -> list:
-    """PNG bytes of the highlight cards for the Discord webhook: one column, split into images of at most
-    25 cards. Rendering needs the GTK main thread, so a worker thread asks it and waits."""
+    """PNG bytes of the highlight cards for the Discord webhook: one column, split into several images
+    of at most DISCORD_IMG_MAX_H pixels each. Rendering needs the GTK main thread, so a worker thread asks it and waits."""
     win = APP_WINDOW[0] if APP_WINDOW else None
     if win is None:
         raise RuntimeError("no window to render with")
 
     def render():
         out = []
-        for i in range(0, len(lines), 25):
-            tex = lines_texture(win, lines[i:i + 25], cols=1)
-            out.append(bytes(tex.save_to_png_bytes().get_data()))
+
+        def part(ls):                       # halve a chunk until its picture is short enough to read in Discord
+            tex = lines_texture(win, ls, cols=1)
+            if tex.get_height() > DISCORD_IMG_MAX_H and len(ls) > 1:
+                mid = len(ls) // 2
+                part(ls[:mid])
+                part(ls[mid:])
+            else:
+                out.append(bytes(tex.save_to_png_bytes().get_data()))
+        for i in range(0, len(lines), 12):
+            part(lines[i:i + 12])
         return out
 
     if threading.current_thread() is threading.main_thread():

@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.19] - 2026-12-10
+
+### Changed
+- Discord highlights as PNG: the image is split into several pictures of at most 1600 px tall (readable in the chat) instead of one very long strip; more than 10 pictures are sent in several messages instead of being cut.
+
 ## [1.5.18] - 2026-12-10
 
 ### Changed

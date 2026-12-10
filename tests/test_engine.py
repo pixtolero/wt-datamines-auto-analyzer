@@ -469,6 +469,21 @@ class DiscordImage(unittest.TestCase):
         self.assertNotIn("username", sent[0][0])
         self.assertEqual(sent[0][1], ["highlights-1.png", "highlights-2.png"])
 
+    def test_many_pngs_are_sent_ten_per_message(self):
+        sent = []
+        orig = (wt._discord_post, wt.DISCORD_AS_IMAGE, wt.DISCORD_RENDERER, wt.DISCORD_WEBHOOK_URL, wt.time.sleep)
+        wt._discord_post = lambda payload, paths=None: sent.append((payload, len(paths or []))) or True
+        wt.time.sleep = lambda s: None
+        try:
+            commit = {"sha": "a" * 40, "message": "Title", "url": "u", "author": "x", "date": "2026-01-01"}
+            ok = wt.send_discord_pngs(commit, [b"p"] * 23, [])
+        finally:
+            wt._discord_post, wt.DISCORD_AS_IMAGE, wt.DISCORD_RENDERER, wt.DISCORD_WEBHOOK_URL, wt.time.sleep = orig
+        self.assertTrue(ok)
+        self.assertEqual([n for _, n in sent], [10, 10, 3])
+        self.assertIn("content", sent[0][0])
+        self.assertNotIn("content", sent[1][0])
+
     def test_render_failure_falls_back_to_embeds(self):
         sent = []
         orig = (wt._discord_post, wt.DISCORD_AS_IMAGE, wt.DISCORD_RENDERER, wt.DISCORD_WEBHOOK_URL)
