@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.18] - 2026-12-10
+
+### Changed
+- The Discord embed announcing a new game version no longer has a footer.
+
 ## [1.5.17] - 2026-12-09
 
 ### Added

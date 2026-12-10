@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.17"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.18"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -1352,7 +1352,6 @@ def send_discord_versions(changes: list, labels: dict | None = None) -> bool:
     labels = labels or {"dev": "Dev", "wip": "WiP live", "reg": "Regular live"}
     embed = {"title": "🚀 New game version" + ("s" if len(changes) > 1 else ""), "color": 0x2ECC71,
              "description": "\n".join(f"**{labels.get(k, k)}**: `{o}` → `{n}`" for k, o, n in changes),
-             "footer": {"text": "WT Datamine Watch"},
              "timestamp": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")}
     return post_discord_messages([[embed]], [])
 
