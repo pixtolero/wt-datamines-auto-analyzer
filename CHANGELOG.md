@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.22] - 2026-12-11
+
+### Added
+- Packages built by the release workflow and attached to each release: `.deb`, `.rpm`, Arch `.pkg.tar.zst` and a Flatpak bundle (`packaging/`, `.github/workflows/packages.yml`); the AppStream metainfo is installed for software centres.
+
 ## [1.5.21] - 2026-12-10
 
 ### Added

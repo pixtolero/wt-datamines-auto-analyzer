@@ -1,0 +1,151 @@
+name: Packages
+
+# Builds the installable packages: .deb (Debian, Ubuntu, Mint), .rpm (Fedora), .pkg.tar.zst (Arch),
+# .flatpak. Called by the release workflow with upload: true (the files are attached to the GitHub release);
+# runs without uploading when packaging files change or when started by hand, to check that they build.
+on:
+  workflow_call:
+    inputs:
+      upload:
+        type: boolean
+        default: false
+  workflow_dispatch:
+  pull_request:
+    paths: ["packaging/**", "install.sh", ".github/workflows/packages.yml"]
+  push:
+    branches: [main]
+    paths: ["packaging/**", "install.sh", ".github/workflows/packages.yml"]
+
+permissions:
+  contents: write
+
+jobs:
+  source:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: v
+        run: echo "version=$(python3 packaging/prepare.py)" >> "$GITHUB_OUTPUT"
+      - name: Source tarball (with the metainfo release entry of this version)
+        run: |
+          V="${{ steps.v.outputs.version }}"
+          git add -A && git -c user.name=ci -c user.email=ci@example.invalid commit -q -m "packaging $V" || true
+          git archive --prefix="wt-datamines-auto-analyzer-$V/" -o "wt-datamines-auto-analyzer-$V.tar.gz" HEAD
+      - uses: actions/upload-artifact@v4
+        with:
+          name: source
+          path: wt-datamines-auto-analyzer-*.tar.gz
+
+  deb:
+    needs: source
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: ./packaging/deb/build-deb.sh dist
+      - name: Check the package installs and starts
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./dist/*.deb xvfb
+          wt-datamines-watch --version
+          dpkg -L wt-datamines-auto-analyzer | head -30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: deb
+          path: dist/*.deb
+
+  rpm:
+    needs: source
+    runs-on: ubuntu-latest
+    container: fedora:latest
+    steps:
+      - run: dnf -y install rpm-build rpmdevtools python3 gtk4 libadwaita python3-gobject python3-requests
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+          path: src
+      - name: Build
+        run: |
+          V="${{ needs.source.outputs.version }}"
+          rpmdev-setuptree
+          cp src/wt-datamines-auto-analyzer-*.tar.gz ~/rpmbuild/SOURCES/
+          rpmbuild -ba --define "app_version $V" packaging/rpm/wt-datamines-auto-analyzer.spec
+          mkdir -p dist && cp ~/rpmbuild/RPMS/noarch/*.rpm dist/
+      - name: Check the package installs
+        run: |
+          dnf -y install dist/*.rpm
+          wt-datamines-watch --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: rpm
+          path: dist/*.rpm
+
+  arch:
+    needs: source
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    steps:
+      - run: pacman -Syu --noconfirm base-devel git python python-gobject gtk4 libadwaita python-requests
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: source
+          path: src
+      - name: Build with makepkg
+        run: |
+          V="${{ needs.source.outputs.version }}"
+          useradd -m builder
+          mkdir -p /build && cp packaging/arch/PKGBUILD "src/wt-datamines-auto-analyzer-$V.tar.gz" /build/
+          sed -i "s/^pkgver=.*/pkgver=$V/" /build/PKGBUILD
+          chown -R builder /build
+          cd /build && su builder -c "makepkg -f --nodeps"
+          mkdir -p "$GITHUB_WORKSPACE/dist" && cp /build/*.pkg.tar.zst "$GITHUB_WORKSPACE/dist/"
+      - name: Check the package installs
+        run: |
+          pacman -U --noconfirm dist/*.pkg.tar.zst
+          wt-datamines-watch --version
+      - uses: actions/upload-artifact@v4
+        with:
+          name: arch
+          path: dist/*.pkg.tar.zst
+
+  flatpak:
+    needs: source
+    runs-on: ubuntu-latest
+    container:
+      image: ghcr.io/flathub-infra/flatpak-github-actions:gnome-49
+      options: --privileged
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python dependencies as hash-pinned wheels
+        run: python3 packaging/flatpak/gen_python_deps.py
+      - run: python3 packaging/prepare.py
+      - uses: flatpak/flatpak-github-actions/flatpak-builder@v6
+        with:
+          bundle: wt-datamines-auto-analyzer.flatpak
+          manifest-path: packaging/flatpak/io.github.pixtolero.WtDataminesAutoAnalyzer.yml
+          cache-key: flatpak-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: wt-datamines-auto-analyzer.flatpak
+
+  attach:
+    # Only when called by the release workflow: add the packages to the GitHub release.
+    if: ${{ inputs.upload }}
+    needs: [source, deb, rpm, arch, flatpak]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: pkgs
+          pattern: "{deb,rpm,arch,flatpak}"
+          merge-multiple: true
+      - name: Upload to the release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ls -l pkgs
+          gh release upload "v${{ needs.source.outputs.version }}" pkgs/* --clobber --repo "$GITHUB_REPOSITORY"

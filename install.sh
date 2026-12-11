@@ -53,6 +53,7 @@ LAUNCHER="$BIN_DIR/$NAME"
 CLI_LAUNCHER="$BIN_DIR/$CLI_NAME"
 DESKTOP_DIR="$DESTDIR$SHARE/applications"
 DESKTOP_FILE="$DESKTOP_DIR/$APP_ID.desktop"
+METAINFO_FILE="$DESTDIR$SHARE/metainfo/$APP_ID.metainfo.xml"
 AUTOSTART_FILE="$CONFIG_HOME/autostart/$APP_ID.desktop"
 ICON_THEME="$DESTDIR$SHARE/icons/hicolor"
 ICON_SIZES="48 64 128 256 512"
@@ -67,7 +68,7 @@ refresh_caches() {
 
 uninstall() {
     rm -rf "$APP_DIR"
-    rm -f "$BIN_OUT/$NAME" "$BIN_OUT/$CLI_NAME" "$DESKTOP_FILE"
+    rm -f "$BIN_OUT/$NAME" "$BIN_OUT/$CLI_NAME" "$DESKTOP_FILE" "$METAINFO_FILE"
     for s in $ICON_SIZES; do rm -f "$ICON_THEME/${s}x${s}/apps/$APP_ID.png"; done
     rm -f "$ICON_THEME/symbolic/apps/$APP_ID-symbolic.svg"
     refresh_caches
@@ -91,7 +92,7 @@ case "$ACTION" in
 esac
 
 for f in wt_datamine_watch.py wt_datamine_gui.py wt_datamine_tray.py \
-         "packaging/$APP_ID.desktop" "packaging/icons/512x512/$APP_ID.png" "packaging/icons/symbolic/$APP_ID-symbolic.svg"; do
+         "packaging/$APP_ID.desktop" "packaging/$APP_ID.metainfo.xml" "packaging/icons/512x512/$APP_ID.png" "packaging/icons/symbolic/$APP_ID-symbolic.svg"; do
     [ -f "$SRC/$f" ] || { echo "Missing $f next to install.sh" >&2; exit 1; }
 done
 
@@ -137,6 +138,7 @@ sed -e "s|^Exec=wt-datamines-auto-analyzer --background|Exec=$LAUNCHER --backgro
     -e "s|^Exec=wt-datamines-auto-analyzer\$|Exec=$LAUNCHER|" \
     "$SRC/packaging/$APP_ID.desktop" > "$DESKTOP_FILE"
 chmod 644 "$DESKTOP_FILE"
+install -Dm 644 "$SRC/packaging/$APP_ID.metainfo.xml" "$METAINFO_FILE"      # AppStream data (software centres)
 
 refresh_caches
 

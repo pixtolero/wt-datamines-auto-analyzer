@@ -40,3 +40,13 @@ jobs:
           else
             gh release create "v$VERSION" --title "v$VERSION" --notes-file notes.md --target "$GITHUB_SHA"
           fi
+
+  packages:
+    # .deb / .rpm / Arch package / Flatpak attached to the release just created. The release itself does not wait
+    # for them: if a package fails to build, the release stays and only this job is red.
+    needs: release
+    uses: ./.github/workflows/packages.yml
+    with:
+      upload: true
+    permissions:
+      contents: write

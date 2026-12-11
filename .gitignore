@@ -2,3 +2,5 @@ __pycache__/
 *.pyc
 .env
 *.bak
+packaging/flatpak/python-deps.json
+dist/

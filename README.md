@@ -74,6 +74,17 @@ The install is **per-user: no sudo, nothing outside your home directory**. It ad
 
 To **update**, `git pull` and run `./install.sh` again.
 
+**Packages** (attached to every [release](https://github.com/pixtolero/wt-datamines-auto-analyzer/releases)):
+
+| Distribution | File | Install |
+|---|---|---|
+| Debian, Ubuntu, Mint | `wt-datamines-auto-analyzer_X.Y.Z_all.deb` | `sudo apt install ./wt-datamines-auto-analyzer_X.Y.Z_all.deb` |
+| Fedora | `wt-datamines-auto-analyzer-X.Y.Z-1.noarch.rpm` | `sudo dnf install ./wt-datamines-auto-analyzer-*.rpm` |
+| Arch, CachyOS, Manjaro | `wt-datamines-auto-analyzer-X.Y.Z-1-any.pkg.tar.zst` | `sudo pacman -U wt-datamines-auto-analyzer-*.pkg.tar.zst` |
+| Any (Flatpak) | `wt-datamines-auto-analyzer.flatpak` | `flatpak install --user wt-datamines-auto-analyzer.flatpak` |
+
+The Flatpak has no `git` (large commits are analysed through the GitHub API instead) and *Start at login* does not work inside the sandbox yet.
+
 **System-wide install** (or to build a package): `sudo ./install.sh --prefix /usr` puts the launchers in `/usr/bin`, the scripts in `/usr/share/wt-datamines-auto-analyzer/`, the menu entry in `/usr/share/applications/` and the icons in `/usr/share/icons/hicolor/`. With `DESTDIR=pkgroot ./install.sh --prefix /usr` the files are staged under `pkgroot/` instead (for a `.deb`, `.rpm` or `PKGBUILD`). Use the same `--prefix` with `--uninstall`.
 
 ### Run without installing

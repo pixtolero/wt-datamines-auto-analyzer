@@ -1,0 +1,26 @@
+# Flatpak manifest. Build locally:
+#   python3 packaging/flatpak/gen_python_deps.py            # writes packaging/flatpak/python-deps.json (needs network)
+#   flatpak-builder --user --install --force-clean build-dir packaging/flatpak/io.github.pixtolero.WtDataminesAutoAnalyzer.yml
+app-id: io.github.pixtolero.WtDataminesAutoAnalyzer
+runtime: org.gnome.Platform
+runtime-version: '49'
+sdk: org.gnome.Sdk
+command: wt-datamines-auto-analyzer
+finish-args:
+  - --share=network                          # GitHub API, Discord webhook
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  - --talk-name=org.freedesktop.Notifications
+  - --talk-name=org.kde.StatusNotifierWatcher   # tray icon
+  - --own-name=org.kde.*
+modules:
+  - python-deps.json
+  - name: wt-datamines-auto-analyzer
+    buildsystem: simple
+    build-commands:
+      - ./install.sh --prefix /app
+    sources:
+      - type: dir
+        path: ../..

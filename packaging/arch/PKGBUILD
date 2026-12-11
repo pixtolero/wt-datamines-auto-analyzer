@@ -1,0 +1,19 @@
+# Maintainer: Pixtolero <pixtolero@users.noreply.github.com>
+# Local build:  makepkg -f   (CI puts the release tarball next to this file first)
+pkgname=wt-datamines-auto-analyzer
+pkgver=0.0.0
+pkgrel=1
+pkgdesc='War Thunder datamine watcher and analyzer (GTK4 / libadwaita)'
+arch=('any')
+url='https://github.com/pixtolero/wt-datamines-auto-analyzer'
+license=('MIT')
+depends=('python' 'python-gobject' 'gtk4' 'libadwaita' 'python-requests')
+optdepends=('git: faster analysis of very large commits' 'diffutils: local diffs of very large commits')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/$pkgname-$pkgver"
+  DESTDIR="$pkgdir" ./install.sh --prefix /usr
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.pixtolero.WtDataminesAutoAnalyzer</id>
+  <name>WT Datamines Auto Analyzer</name>
+  <summary>Watches the War Thunder datamine and reports what changed</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>MIT</project_license>
+  <developer_name>Pixtolero</developer_name>
+  <description>
+    <p>Watches the War Thunder datamine repository and turns every commit into a readable analysis: new vehicles with tier and BR, battle rating changes, pre-orders and events, economy, weapons and modifications, sounds, images and more.</p>
+    <p>Highlights are shown as cards, can be exported as Markdown or an image, and can be posted to a Discord webhook. The interface and the highlights are available in English, French, Italian, Spanish, Russian and German.</p>
+  </description>
+  <launchable type="desktop-id">io.github.pixtolero.WtDataminesAutoAnalyzer.desktop</launchable>
+  <url type="homepage">https://github.com/pixtolero/wt-datamines-auto-analyzer</url>
+  <url type="bugtracker">https://github.com/pixtolero/wt-datamines-auto-analyzer/issues</url>
+  <content_rating type="oars-1.1"/>
+  <categories>
+    <category>Game</category>
+    <category>Utility</category>
+  </categories>
+  <provides>
+    <binary>wt-datamines-auto-analyzer</binary>
+    <binary>wt-datamines-watch</binary>
+  </provides>
+  <releases>
+    <release version="1.5.22" date="2026-12-11"/>
+  </releases>
+</component>
