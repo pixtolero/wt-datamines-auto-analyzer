@@ -22,7 +22,7 @@ Automated **War Thunder datamine analyzer**: watches [gszabi99/War-Thunder-Datam
 - **Search** in the displayed commit (`Ctrl+F`): filters the highlights and all sections of all parts, highlighting the hits.
 - **Copy as Markdown**, **open on GitHub**, filter out commits with nothing notable.
 - **Preferences**: sync interval, your own Discord webhook, notifications, background mode, language.
-- **i18n**: English, French, German, Italian, Spanish and Russian interface. The analysis texts stay in English.
+- **i18n**: English, French, German, Italian, Spanish and Russian interface. The highlights are translated into the interface language.
 - **Command line**: the same analysis engine as a terminal tool (`--loop`, cron entry, one-shot `--commit`).
 
 | | |
@@ -31,11 +31,61 @@ Automated **War Thunder datamine analyzer**: watches [gszabi99/War-Thunder-Datam
 
 ## Installation
 
-Requirements: Python 3.10+, GTK 4 and **libadwaita 1.5+** (for the About dialog), and `requests`.
+Requirements: Python 3.10+, GTK 4 and **libadwaita 1.5+** (for the About dialog), and `requests`. The packages below pull them in for you.
 
-### 1. Dependencies
+Every [release](https://github.com/pixtolero/wt-datamines-auto-analyzer/releases/latest) carries ready-made packages. Pick the one for your distribution:
 
-System packages only, no pip:
+### Debian, Ubuntu, Linux Mint (.deb)
+
+```bash
+sudo apt install ./wt-datamines-auto-analyzer_X.Y.Z_all.deb
+```
+
+### Fedora (.rpm)
+
+```bash
+sudo dnf install ./wt-datamines-auto-analyzer-X.Y.Z-1.*.noarch.rpm
+```
+
+### Arch Linux, CachyOS, Manjaro, EndeavourOS (.pkg.tar.zst)
+
+```bash
+sudo pacman -U ./wt-datamines-auto-analyzer-X.Y.Z-1-any.pkg.tar.zst
+```
+
+Or build it yourself from the repository: `cd packaging/arch && makepkg -si` (the `PKGBUILD` downloads the tagged release).
+
+### NixOS / Nix (flake)
+
+```bash
+nix run github:pixtolero/wt-datamines-auto-analyzer              # try it without installing
+nix profile install github:pixtolero/wt-datamines-auto-analyzer  # install for your user
+```
+
+On NixOS, add the flake as an input and put its package in your configuration:
+
+```nix
+# flake.nix
+inputs.wt-datamines-auto-analyzer.url = "github:pixtolero/wt-datamines-auto-analyzer";
+
+# configuration.nix
+environment.systemPackages = [ inputs.wt-datamines-auto-analyzer.packages.${pkgs.system}.default ];
+```
+
+There is also an `overlays.default` overlay. Without flakes: `nix-build` in a clone of the repository.
+
+### Flatpak (any distribution)
+
+```bash
+flatpak install --user ./wt-datamines-auto-analyzer.flatpak
+flatpak run io.github.pixtolero.WtDataminesAutoAnalyzer
+```
+
+The Flatpak has no `git` (large commits are analysed through the GitHub API instead) and *Start at login* does not work inside the sandbox yet.
+
+### From the source (any distribution)
+
+1. Install the dependencies (system packages only, no pip):
 
 ```bash
 # Fedora
@@ -48,9 +98,7 @@ sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-requests
 sudo pacman -S python-gobject gtk4 libadwaita python-requests
 ```
 
-Emojis in the highlights need an emoji font, e.g. `noto-fonts-emoji`. The command-line tool only needs Python and `requests`.
-
-### 2. Install the app (recommended)
+2. Install the app:
 
 ```bash
 git clone https://github.com/pixtolero/wt-datamines-auto-analyzer.git
@@ -68,32 +116,11 @@ The install is **per-user: no sudo, nothing outside your home directory**. It ad
 | Menu entry ("WT Datamines Auto Analyzer") | `~/.local/share/applications/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop` |
 | Icon (48 to 512 px) | `~/.local/share/icons/hicolor/<size>/apps/` |
 
-(`$XDG_DATA_HOME` and `$XDG_BIN_HOME` are honored if set.) The script warns if GTK4 / libadwaita / requests are missing, but installs anyway.
+(`$XDG_DATA_HOME` and `$XDG_BIN_HOME` are honored if set.) The script warns if GTK4 / libadwaita / requests are missing, but installs anyway. To **update**, `git pull` and run `./install.sh` again.
 
-**Install it, don't just run it from the folder, if you want notifications:** desktop environments tie notifications and the app icon to the installed menu entry.
+For a **system-wide install** (or to build a package): `sudo ./install.sh --prefix /usr` puts the launchers in `/usr/bin`, the scripts in `/usr/share/wt-datamines-auto-analyzer/`, the menu entry in `/usr/share/applications/` and the icons in `/usr/share/icons/hicolor/`. With `DESTDIR=pkgroot ./install.sh --prefix /usr` the files are staged under `pkgroot/` instead. Use the same `--prefix` with `--uninstall`.
 
-To **update**, `git pull` and run `./install.sh` again.
-
-**Packages** (attached to every [release](https://github.com/pixtolero/wt-datamines-auto-analyzer/releases)):
-
-| Distribution | File | Install |
-|---|---|---|
-| Debian, Ubuntu, Mint | `wt-datamines-auto-analyzer_X.Y.Z_all.deb` | `sudo apt install ./wt-datamines-auto-analyzer_X.Y.Z_all.deb` |
-| Fedora | `wt-datamines-auto-analyzer-X.Y.Z-1.noarch.rpm` | `sudo dnf install ./wt-datamines-auto-analyzer-*.rpm` |
-| Arch, CachyOS, Manjaro | `wt-datamines-auto-analyzer-X.Y.Z-1-any.pkg.tar.zst` | `sudo pacman -U wt-datamines-auto-analyzer-*.pkg.tar.zst` |
-| Any (Flatpak) | `wt-datamines-auto-analyzer.flatpak` | `flatpak install --user wt-datamines-auto-analyzer.flatpak` |
-
-**NixOS / Nix** (flake, built from this repository):
-
-```bash
-nix run github:pixtolero/wt-datamines-auto-analyzer              # try it
-nix profile install github:pixtolero/wt-datamines-auto-analyzer  # install for your user
-```
-On NixOS add the flake as an input and use `inputs.wt-datamines-auto-analyzer.packages.${pkgs.system}.default` in `environment.systemPackages` (or the `overlays.default` overlay). Without flakes: `nix-build` in a clone of the repository.
-
-The Flatpak has no `git` (large commits are analysed through the GitHub API instead) and *Start at login* does not work inside the sandbox yet.
-
-**System-wide install** (or to build a package): `sudo ./install.sh --prefix /usr` puts the launchers in `/usr/bin`, the scripts in `/usr/share/wt-datamines-auto-analyzer/`, the menu entry in `/usr/share/applications/` and the icons in `/usr/share/icons/hicolor/`. With `DESTDIR=pkgroot ./install.sh --prefix /usr` the files are staged under `pkgroot/` instead (for a `.deb`, `.rpm` or `PKGBUILD`). Use the same `--prefix` with `--uninstall`.
+**Install it, don't just run it from the folder, if you want notifications:** desktop environments tie notifications and the app icon to the installed menu entry. Emojis in the highlights need an emoji font, e.g. `noto-fonts-emoji`. The command-line tool only needs Python and `requests`.
 
 ### Run without installing
 
@@ -114,6 +141,18 @@ python3 wt_datamine_gui.py
 - The *Pause* button in the sidebar suspends watching altogether.
 
 ## Uninstall
+
+Installed from a package:
+
+```bash
+sudo apt remove wt-datamines-auto-analyzer              # Debian, Ubuntu, Mint
+sudo dnf remove wt-datamines-auto-analyzer              # Fedora
+sudo pacman -R wt-datamines-auto-analyzer               # Arch, CachyOS
+flatpak uninstall io.github.pixtolero.WtDataminesAutoAnalyzer   # Flatpak
+nix profile remove wt-datamines-auto-analyzer           # Nix (profile install)
+```
+
+Your settings stay in `~/.config/wt-datamines` (see *Where the files go*); delete that folder too for a clean removal. Installed with `install.sh`:
 
 ```bash
 ./install.sh --uninstall   # removes the app, keeps your settings and state
