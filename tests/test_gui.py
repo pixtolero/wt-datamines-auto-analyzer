@@ -58,9 +58,11 @@ class Gui(unittest.TestCase):
 
     def test_discord_pngs_are_split_and_valid(self):
         self.gui.APP_WINDOW[:] = [self.win]
-        pngs = self.gui.discord_pngs(LINES * 20)            # 60 cards -> 3 images of at most 25
-        self.assertEqual(len(pngs), 3)
+        pngs = self.gui.discord_pngs(LINES * 20)            # 60 cards -> several pictures, each short enough to read
+        self.assertGreater(len(pngs), 1)
         self.assertTrue(all(p.startswith(b"\x89PNG") for p in pngs))
+        for p in pngs:                                       # PNG header: width, height (big endian) at bytes 16-24
+            self.assertLessEqual(int.from_bytes(p[20:24], "big"), self.gui.DISCORD_IMG_MAX_H)
 
     def test_put_image_never_raises(self):
         tex = self.gui.lines_texture(self.win, LINES)
