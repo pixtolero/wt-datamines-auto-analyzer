@@ -525,6 +525,10 @@ class Regression(unittest.TestCase):
                                     "recoilMultiplier"]),
         "dump_2.62.0.29.json.gz": (("🛒", "🧩", "🖼️", "📝"),
                                    ["PRE-ORDER pack: F-4F KWS LV WTD 61", "germ_sub_type_9c_40", "j_35", "Garrison soldier"]),
+        "dump_2.62.0.33.json.gz": (("🛒", "🆕", "🖼️", "💰", "🎯", "🛠", "✈️", "🛡️", "🚢", "📡", "🧰", "🔫", "🚀"),
+                                   ["research cost (RP) 26000 → 13000", "Kamchatka Nuclear Escalation TDM",
+                                    "AN/APG-81", "(Arena)", "smoke screen added",
+                                    "damage control added", "wing geometry, drag / lift", "fuel tanks"]),
     }
 
     def _highlights(self, name):
@@ -658,3 +662,32 @@ class Paths(unittest.TestCase):
             self.assertTrue((t / "n" / "dir" / "x").exists())
             self.assertEqual(wt.migrate_legacy_paths(moves), [])
             self.assertEqual((t / "new" / "kept").read_text(), "mine")
+
+
+class RankAndCards(unittest.TestCase):
+    def test_rank_requirements_per_country(self):
+        lines = ['{', '  "needBuyToOpenNextInEra": {', '    "country_usa": {',
+                 '      "needBuyToOpenNextInEraShip1": 3,', '      "needBuyToOpenNextInEraShip2": 6,', '    }', '  }', '}']
+        patch = ('@@ -3,5 +3,5 @@\n     "country_usa": {\n       "needBuyToOpenNextInEraShip1": 3,\n'
+                 '-      "needBuyToOpenNextInEraShip2": 5,\n+      "needBuyToOpenNextInEraShip2": 6,\n     }')
+        self.assertEqual(wt.rank_req_notes(patch, lines), ["USA ships tier II: 5 → 6"])
+        self.assertEqual(wt.rank_req_notes(patch, None), ["? ships tier II: 5 → 6"])
+
+    def test_new_cards(self):
+        out = {"F-35A": ["wingspan: 11 → 10.8 m", "SweptAngle: 40 → 37", "OswaldsEfficiencyNumber: 0.7 → 0.65", "ClToCmByMach5: 1 → 2"],
+               "T-80BV-RM": ["added ActiveProtectionSystem: rearmTime 45, model arena, reloadTime 0.3"],
+               "Marder": ["added smokeScreen settings: Rad 20"], "TK-1003": ["added shipDamageControl: shipDamageControlEnabled true"],
+               "Sensor: a": ["added 2 list entries: AN/APG-81; KLJ-35"], "3 sensors with the same change": ["added 2 list entries: AN/APG-81; KLJ-35"],
+               "Tech tree requirements": ["USA ships tier II: 5 → 6"]}
+        hl = "\n".join(wt.build_highlights([], {}, {}, {}, [], {}, out))
+        for needle in ("✈️ Flight model: F-35A: wing geometry, drag / lift", "🛡️ Active protection added: T-80BV-RM (Arena)",
+                       "Marder: smoke screen added", "TK-1003: damage control added",
+                       "📡 Sensors: 4 sensors list AN/APG-81, KLJ-35", "🌳 Tech tree requirements"):
+            self.assertIn(needle, hl)
+
+    def test_new_vehicle_is_not_a_rework(self):
+        notes = [f"added x_dm{i}: armorThickness {i}" for i in range(70)]
+        hl = wt.build_highlights([], {}, {}, {}, [], {}, {"Old": list(notes), "Fresh": list(notes)}, None, None, {"Fresh"})
+        text = "\n".join(hl)
+        self.assertIn("Old — damage model", text)
+        self.assertNotIn("Fresh", text)

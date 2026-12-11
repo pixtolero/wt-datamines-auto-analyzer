@@ -1,17 +1,37 @@
 #!/usr/bin/env bash
-# Per-user install of wt-datamines-auto-analyzer: no sudo, nothing outside your home directory.
+# Install wt-datamines-auto-analyzer: per user by default (no sudo, nothing outside your home directory),
+# or system-wide / into a package root with --prefix.
 #
-#   ./install.sh              install (or update)
-#   ./install.sh --uninstall  remove the app (keeps your settings and state)
-#   ./install.sh --purge      uninstall AND delete settings, state and autostart entry
+#   ./install.sh                       install (or update) for your user
+#   ./install.sh --uninstall           remove the app (keeps your settings and state)
+#   ./install.sh --purge               uninstall AND delete settings, state and autostart entry
+#   sudo ./install.sh --prefix /usr    system-wide install (bin/, share/ under that prefix)
+#   DESTDIR=pkg ./install.sh --prefix /usr    stage into ./pkg for a .deb / .rpm / PKGBUILD
 #
-# Installs to:
+# Per-user install goes to:
 #   ~/.local/share/wt-datamines-auto-analyzer/     the Python scripts
 #   ~/.local/bin/wt-datamines-auto-analyzer        GUI launcher
 #   ~/.local/bin/wt-datamines-watch                command-line launcher (terminal / Discord watcher)
 #   ~/.local/share/applications/<app-id>.desktop   menu entry
 #   ~/.local/share/icons/hicolor/<size>/apps/      icon (PNG, 48 to 512 px)
+# With --prefix /usr the same files go to /usr/bin, /usr/share/wt-datamines-auto-analyzer,
+# /usr/share/applications and /usr/share/icons/hicolor.
 set -euo pipefail
+
+ACTION=install
+PREFIX=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --uninstall) ACTION=uninstall ;;
+        --purge) ACTION=purge ;;
+        --prefix) [ $# -ge 2 ] || { echo "--prefix needs a directory" >&2; exit 2; }; PREFIX="$2"; shift ;;
+        --prefix=*) PREFIX="${1#--prefix=}" ;;
+        -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        *) echo "Unknown option: $1 (try --help)" >&2; exit 2 ;;
+    esac
+    shift
+done
+DESTDIR="${DESTDIR:-}"
 
 APP_ID="io.github.pixtolero.WtDataminesAutoAnalyzer"
 NAME="wt-datamines-auto-analyzer"
@@ -20,26 +40,34 @@ CLI_NAME="wt-datamines-watch"
 DATA_HOME="${XDG_DATA_HOME:-$HOME/.local/share}"
 CACHE_HOME="${XDG_CACHE_HOME:-$HOME/.cache}"
 CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
-APP_DIR="$DATA_HOME/$NAME"
-BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
+if [ -n "$PREFIX" ]; then
+    PREFIX="${PREFIX%/}"
+    SHARE="$PREFIX/share"; BIN_DIR="$PREFIX/bin"          # final locations (what the launchers point to)
+else
+    SHARE="$DATA_HOME"; BIN_DIR="${XDG_BIN_HOME:-$HOME/.local/bin}"
+fi
+APP_FINAL="$SHARE/$NAME"
+APP_DIR="$DESTDIR$APP_FINAL"                               # where files are written (DESTDIR = staging root)
+BIN_OUT="$DESTDIR$BIN_DIR"
 LAUNCHER="$BIN_DIR/$NAME"
 CLI_LAUNCHER="$BIN_DIR/$CLI_NAME"
-DESKTOP_DIR="$DATA_HOME/applications"
+DESKTOP_DIR="$DESTDIR$SHARE/applications"
 DESKTOP_FILE="$DESKTOP_DIR/$APP_ID.desktop"
 AUTOSTART_FILE="$CONFIG_HOME/autostart/$APP_ID.desktop"
-ICON_THEME="$DATA_HOME/icons/hicolor"
+ICON_THEME="$DESTDIR$SHARE/icons/hicolor"
 ICON_SIZES="48 64 128 256 512"
 
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 
 refresh_caches() {
+    [ -z "$DESTDIR" ] || return 0                          # staging a package: the package manager refreshes them
     command -v update-desktop-database >/dev/null 2>&1 && update-desktop-database "$DESKTOP_DIR" 2>/dev/null || true
     command -v gtk-update-icon-cache >/dev/null 2>&1 && gtk-update-icon-cache -q -t "$ICON_THEME" 2>/dev/null || true
 }
 
 uninstall() {
     rm -rf "$APP_DIR"
-    rm -f "$LAUNCHER" "$CLI_LAUNCHER" "$DESKTOP_FILE"
+    rm -f "$BIN_OUT/$NAME" "$BIN_OUT/$CLI_NAME" "$DESKTOP_FILE"
     for s in $ICON_SIZES; do rm -f "$ICON_THEME/${s}x${s}/apps/$APP_ID.png"; done
     rm -f "$ICON_THEME/symbolic/apps/$APP_ID-symbolic.svg"
     refresh_caches
@@ -47,27 +75,18 @@ uninstall() {
     echo "If the app is still running in the background, quit it from its menu (Quit)."
 }
 
-case "${1:-}" in
-    --uninstall)
+case "$ACTION" in
+    uninstall)
         uninstall
         echo "Settings ($CONFIG_HOME/wt-datamines), data, state, cache and any autostart entry were kept; use --purge to remove them."
         exit 0
         ;;
-    --purge)
+    purge)
         uninstall
         rm -rf "$CONFIG_HOME/wt-datamines" "$DATA_HOME/wt-datamines" "${XDG_STATE_HOME:-$HOME/.local/state}/wt-datamines" "$CACHE_HOME/wt-datamines"
         rm -f "$AUTOSTART_FILE"
         echo "Settings, data, state, cache and autostart entry removed."
         exit 0
-        ;;
-    -h|--help)
-        sed -n '2,13p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
-        exit 0
-        ;;
-    "") ;;
-    *)
-        echo "Unknown option: $1 (try --help)" >&2
-        exit 2
         ;;
 esac
 
@@ -76,7 +95,7 @@ for f in wt_datamine_watch.py wt_datamine_gui.py wt_datamine_tray.py \
     [ -f "$SRC/$f" ] || { echo "Missing $f next to install.sh" >&2; exit 1; }
 done
 
-if ! python3 - <<'PY' 2>/dev/null
+if [ -n "$DESTDIR" ]; then :; elif ! python3 - <<'PY' 2>/dev/null
 import gi
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
@@ -92,7 +111,7 @@ Continuing the installation anyway.
 MSG
 fi
 
-mkdir -p "$APP_DIR" "$BIN_DIR" "$DESKTOP_DIR"
+mkdir -p "$APP_DIR" "$BIN_OUT" "$DESKTOP_DIR"
 install -m 644 "$SRC/wt_datamine_watch.py" "$SRC/wt_datamine_gui.py" "$SRC/wt_datamine_tray.py" "$APP_DIR/"
 for s in $ICON_SIZES; do
     mkdir -p "$ICON_THEME/${s}x${s}/apps"
@@ -101,17 +120,17 @@ done
 mkdir -p "$ICON_THEME/symbolic/apps"           # monochrome icon of the system tray
 install -m 644 "$SRC/packaging/icons/symbolic/$APP_ID-symbolic.svg" "$ICON_THEME/symbolic/apps/$APP_ID-symbolic.svg"
 
-cat > "$LAUNCHER" <<LAUNCH
+cat > "$BIN_OUT/$NAME" <<LAUNCH
 #!/usr/bin/env bash
-exec python3 "$APP_DIR/wt_datamine_gui.py" "\$@"
+exec python3 "$APP_FINAL/wt_datamine_gui.py" "\$@"
 LAUNCH
-chmod 755 "$LAUNCHER"
+chmod 755 "$BIN_OUT/$NAME"
 
-cat > "$CLI_LAUNCHER" <<LAUNCH
+cat > "$BIN_OUT/$CLI_NAME" <<LAUNCH
 #!/usr/bin/env bash
-exec python3 "$APP_DIR/wt_datamine_watch.py" "\$@"
+exec python3 "$APP_FINAL/wt_datamine_watch.py" "\$@"
 LAUNCH
-chmod 755 "$CLI_LAUNCHER"
+chmod 755 "$BIN_OUT/$CLI_NAME"
 
 # Absolute Exec paths: ~/.local/bin is not always on the PATH of a desktop session.
 sed -e "s|^Exec=wt-datamines-auto-analyzer --background|Exec=$LAUNCHER --background|" \
@@ -121,7 +140,7 @@ chmod 644 "$DESKTOP_FILE"
 
 refresh_caches
 
-echo "Installed $NAME -> $APP_DIR"
+echo "Installed $NAME -> $APP_FINAL${DESTDIR:+ (staged in $DESTDIR)}"
 echo "Launch it from your application menu (\"WT Datamines Auto Analyzer\") or with: $NAME"
 echo "Command-line watcher: $CLI_NAME --help"
 case ":$PATH:" in

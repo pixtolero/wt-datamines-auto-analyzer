@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.20"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.21"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -303,6 +303,57 @@ HL_TEXT = {
         "tier ": "ранг ", "release ": "выход ", "premium: ": "премиум: ", "avg ": "ср. ",
     },
 }
+
+
+_NEW_HL = {
+    "fr": {"Tech tree requirements (vehicles to buy before the next tier unlocks): ": "Prérequis de l'arbre (véhicules à acheter avant de débloquer le rang suivant) : ",
+           "Active protection added: ": "Protection active ajoutée : ", "Flight model: ": "Modèle de vol : ",
+           "Naval features: ": "Équipements navals : ", "Sensors: ": "Capteurs : ", "Mission areas: ": "Zones de mission : ",
+           "areas renamed / repositioned": "zones renommées / déplacées", "smoke screen added": "écran de fumée ajouté",
+           "damage control added": "contrôle des avaries ajouté", "wing geometry": "géométrie des ailes",
+           "drag / lift": "traînée / portance", "fuel tanks": "réservoirs", "range tables reworked": "tables de portée retravaillées",
+           "in their detection lists": "dans leurs listes de détection", "sensors list": "capteurs listent",
+           "a band enabled on": "une bande activée sur", " sensors": " capteurs", "biggest: ": "plus gros écarts : ",
+           "research cost (RP)": "coût de recherche (RP)", "purchase cost (SL)": "coût d'achat (SL)"},
+    "de": {"Tech tree requirements (vehicles to buy before the next tier unlocks): ": "Baum-Voraussetzungen (vor der nächsten Stufe zu kaufende Fahrzeuge): ",
+           "Active protection added: ": "Aktivschutz hinzugefügt: ", "Flight model: ": "Flugmodell: ",
+           "Naval features: ": "Marineausstattung: ", "Sensors: ": "Sensoren: ", "Mission areas: ": "Missionsbereiche: ",
+           "areas renamed / repositioned": "Bereiche umbenannt / verschoben", "smoke screen added": "Nebelwand hinzugefügt",
+           "damage control added": "Schadenskontrolle hinzugefügt", "wing geometry": "Flügelgeometrie",
+           "drag / lift": "Widerstand / Auftrieb", "fuel tanks": "Treibstofftanks", "range tables reworked": "Reichweitentabellen überarbeitet",
+           "in their detection lists": "in ihren Erkennungslisten", "sensors list": "Sensoren führen",
+           "a band enabled on": "ein Band aktiviert bei", " sensors": " Sensoren", "biggest: ": "größte Änderungen: ",
+           "research cost (RP)": "Forschungskosten (RP)", "purchase cost (SL)": "Kaufpreis (SL)"},
+    "es": {"Tech tree requirements (vehicles to buy before the next tier unlocks): ": "Requisitos del árbol (vehículos a comprar antes del siguiente rango): ",
+           "Active protection added: ": "Protección activa añadida: ", "Flight model: ": "Modelo de vuelo: ",
+           "Naval features: ": "Equipamiento naval: ", "Sensors: ": "Sensores: ", "Mission areas: ": "Zonas de misión: ",
+           "areas renamed / repositioned": "zonas renombradas / movidas", "smoke screen added": "cortina de humo añadida",
+           "damage control added": "control de daños añadido", "wing geometry": "geometría del ala",
+           "drag / lift": "resistencia / sustentación", "fuel tanks": "depósitos", "range tables reworked": "tablas de alcance reelaboradas",
+           "in their detection lists": "en sus listas de detección", "sensors list": "sensores incluyen",
+           "a band enabled on": "una banda activada en", " sensors": " sensores", "biggest: ": "mayores cambios: ",
+           "research cost (RP)": "coste de investigación (RP)", "purchase cost (SL)": "coste de compra (SL)"},
+    "it": {"Tech tree requirements (vehicles to buy before the next tier unlocks): ": "Requisiti dell'albero (veicoli da acquistare prima del rango successivo): ",
+           "Active protection added: ": "Protezione attiva aggiunta: ", "Flight model: ": "Modello di volo: ",
+           "Naval features: ": "Dotazioni navali: ", "Sensors: ": "Sensori: ", "Mission areas: ": "Aree di missione: ",
+           "areas renamed / repositioned": "aree rinominate / spostate", "smoke screen added": "cortina fumogena aggiunta",
+           "damage control added": "controllo danni aggiunto", "wing geometry": "geometria alare",
+           "drag / lift": "resistenza / portanza", "fuel tanks": "serbatoi", "range tables reworked": "tabelle di gittata rielaborate",
+           "in their detection lists": "nelle liste di rilevamento", "sensors list": "sensori elencano",
+           "a band enabled on": "una banda attivata su", " sensors": " sensori", "biggest: ": "variazioni maggiori: ",
+           "research cost (RP)": "costo di ricerca (RP)", "purchase cost (SL)": "costo d'acquisto (SL)"},
+    "ru": {"Tech tree requirements (vehicles to buy before the next tier unlocks): ": "Требования дерева (машины для покупки до следующего ранга): ",
+           "Active protection added: ": "Добавлена активная защита: ", "Flight model: ": "Лётная модель: ",
+           "Naval features: ": "Корабельное оборудование: ", "Sensors: ": "Датчики: ", "Mission areas: ": "Зоны миссии: ",
+           "areas renamed / repositioned": "зон переименовано / перемещено", "smoke screen added": "добавлена дымовая завеса",
+           "damage control added": "добавлен контроль повреждений", "wing geometry": "геометрия крыла",
+           "drag / lift": "сопротивление / подъёмная сила", "fuel tanks": "топливные баки", "range tables reworked": "таблицы дальности переработаны",
+           "in their detection lists": "в списках обнаружения", "sensors list": "датчиков содержат",
+           "a band enabled on": "диапазон включён у", " sensors": " датчиков", "biggest: ": "крупнейшие изменения: ",
+           "research cost (RP)": "стоимость исследования (RP)", "purchase cost (SL)": "стоимость покупки (SL)"},
+}
+for _l, _d in _NEW_HL.items():
+    HL_TEXT[_l].update(_d)
 
 
 def localize_highlight(line: str, lang: str | None = None) -> str:
@@ -559,7 +610,7 @@ NOTIFY_CATEGORIES = {
     "br": ("📈", "📉", "🌳"),
     "images": ("🖼", "🎨"),
     "economy": ("💰",),
-    "weapons": ("🚀", "🧰", "🔫", "🔧", "🛩", "🛠"),
+    "weapons": ("🚀", "🧰", "🔫", "🔧", "🛩", "🛠", "✈", "🛡", "🚢", "📡"),
     "sounds": ("🔊",),
     "texts": ("📝", "🎯", "🏆", "🏷", "🏅", "🎁"),
 }
@@ -882,7 +933,7 @@ LOCAL_DIFF_MAX_LINES = 30000    # ... and only for files whose change is not abs
 # Files that decide what a commit is about (new vehicles, BR, events, packs, unlocks): their patch is
 # rebuilt first and does not count against LOCAL_DIFF_MAX_FILES, whatever size GitHub reports.
 KEY_PATCH_RE = re.compile(
-    r"^(?:char\.vromfs\.bin_u/config/(?:shop|wpcost|unittags|unlocks|skins|game_settings)\.blkx"
+    r"^(?:char\.vromfs\.bin_u/config/(?:shop|wpcost|unittags|unlocks|skins|game_settings|rank)\.blkx"
     r"|lang\.vromfs\.bin_u/lang/(?:units|unlocks_[\w]+)\.csv"
     r"|regional-lang\.vromfs\.bin_u/lang/(?:special_events|regional_trophies|regional_titles|regional_decals)\.csv"
     r"|regional\.vromfs\.bin_u/config/(?:unlocks_ext|decals_ext|gui_regional)\.blkx)$")
@@ -2216,7 +2267,7 @@ def make_header_resolver(sha: str, path: str):
     return resolve
 
 
-ECON_LABELS = {"repairCostArcade": "repair cost AB", "repairCostHistorical": "repair cost RB",
+ECON_LABELS = {"reqExp": "research cost (RP)", "repairCostArcade": "repair cost AB", "repairCostHistorical": "repair cost RB",
                "repairCostSimulation": "repair cost SB", "value": "purchase cost (SL)", "expMul": "RP multiplier",
                "rewardMulArcade": "SL multiplier AB", "rewardMulHistorical": "SL multiplier RB",
                "rewardMulSimulation": "SL multiplier SB"}
@@ -2884,6 +2935,40 @@ def new_vehicles(files: list, sha: str = "", parent_sha: str | None = None) -> t
     return out
 
 
+RANK_KINDS = {"Aircraft": "aircraft", "Tank": "ground vehicles", "Boat": "boats", "Ship": "ships", "Helicopter": "helicopters"}
+
+
+def rank_req_notes(patch: str, lines: list | None) -> list:
+    """rank.blkx: how many vehicles of a tier must be bought to unlock the next one, per country and kind."""
+    out, old, ln = [], {}, 0
+    for line in patch.splitlines():
+        if line.startswith("@@"):
+            m = re.search(r"\+(\d+)", line)
+            ln, old = (int(m.group(1)) - 1 if m else 0), {}
+            continue
+        if not line or line[0] not in "+- ":
+            continue
+        sign, body = line[0], line[1:]
+        if sign != "-":
+            ln += 1
+        m = re.match(r'^\s*"needBuyToOpenNextInEra([A-Za-z]+?)(\d+)": (\d+),?\s*$', body)
+        if not m:
+            continue
+        key = (m.group(1), m.group(2))
+        if sign == "-":
+            old[key] = int(m.group(3))
+        elif sign == "+" and key in old and old[key] != int(m.group(3)):
+            cc = "?"
+            for i in range(min(ln, len(lines or [])) - 1, -1, -1):
+                mc = re.match(r'^ {4}"country_(\w+)": \{', lines[i])
+                if mc:
+                    cc = COUNTRY_CODES.get(mc.group(1), mc.group(1).upper())
+                    break
+            out.append(f"{cc} {RANK_KINDS.get(key[0], key[0].lower())} tier {ROMAN.get(int(key[1]), key[1])}: "
+                       f"{old[key]} → {m.group(3)}")
+    return out
+
+
 def hangar_notes(patch: str) -> list:
     """Vehicles added to / removed from the premium advertisement list of the hangar."""
     out = []
@@ -3233,7 +3318,7 @@ def skin_unlock_notes(files: list) -> dict:
 
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
-                     sound_lines: list | None = None) -> list:
+                     sound_lines: list | None = None, new_names: set | None = None) -> list:
     """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
     events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
     Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
@@ -3360,6 +3445,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                 img_out.append(f"decal {Path(p_).stem}|{p_}")
     # Economy summary: how many vehicles, and which way each price moved
     trend: dict = {}
+    big: list = []
     n_econ = 0
     for subj, notes in out.items():
         for n in notes:
@@ -3370,12 +3456,15 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                     if m and float(m.group(2)):
                         a, b = float(m.group(2)), float(m.group(3))
                         trend.setdefault(m.group(1), []).append((b - a) / a * 100)
+                        if m.group(1) in ("research cost (RP)", "purchase cost (SL)"):
+                            big.append((abs(b - a) / a, subj.strip("▄◄ "), m.group(1), m.group(2), m.group(3), (b - a) / a * 100))
     if n_econ:
         bits = []
         for lab, ch in trend.items():
             up, down = sum(c > 0 for c in ch), sum(c < 0 for c in ch)
             bits.append(f"{lab}: {up}↑ {down}↓ (avg {sum(ch) / len(ch):+.1f}%)")
-        hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]))
+        top = "; ".join(f"{sj}: {lab} {a} → {b} ({pc:+.0f}%)" for _, sj, lab, a, b, pc in sorted(big, reverse=True)[:3])
+        hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]) + (f" — biggest: {top}" if top else ""))
     # Missions: group the readable changes per mission
     mis: dict = {}
     for n_ in out.get("Missions", []):
@@ -3397,6 +3486,17 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         oth = [r for r in v if r.startswith("added ") and "→" not in r][:3]
         if len(rem) >= 2 or (rem and oth):
             hl.append(f"🎯 {k.replace('_', ' ').title()}: {len(rem)} targets removed" + (f"; {'; '.join(oth)}" if oth else ""))
+    areas: dict = {}                                         # capture / spawn areas renamed (and moved) in a mission
+    for k, v in mis.items():
+        kinds = [re.sub(r"^area_|\d+$", "", m.group(1)).strip("_").replace("_", " ") for r in v
+                 for m in [re.match(r"^\{\{(area_\w+)\}\} → \{\{(area_\w+)\}\}$", r)] if m]
+        if len(kinds) >= 3:
+            a = areas.setdefault(k.replace("_mirror", ""), [0, set()])
+            a[0] = max(a[0], len(kinds))
+            a[1].update(kinds)
+    for k, (n_a, kinds) in areas.items():
+        title = re.sub(r"^air_", "", k).replace("_", " ").title().replace(" Tdm", " TDM")
+        hl.append(f"🎯 Mission areas: {title}: {n_a} areas renamed / repositioned ({', '.join(sorted(kinds))})")
     # Aircraft features (arrestor hook, chutes, bay doors…) from the flight / damage model flags
     feat: dict = {}
     for subj, notes in out.items():
@@ -3424,11 +3524,70 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     for subj, notes in out.items():
         if len(notes) < 30 or subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Missions", "Hangar")) or subj.startswith("__"):
             continue
+        if re.sub(r"[{}▄◄ ]", "", subj) in new_v or subj.strip("▄◄ ") in (new_names or ()):   # a new vehicle is not a "rework"
+            continue
         cats = [lab for lab, rx in parts_re if sum(bool(re.search(rx, n)) for n in notes) >= 6]
-        if len(cats) >= 2:
+        if len(cats) >= 2 or (cats and len(notes) >= 60):        # a single area is enough when the list is long
             rew.append(f"{subj.strip('▄◄ ')} — {', '.join(cats)}")
     if rew:
         hl.append("🛠 Reworked vehicles: " + "; ".join(rew[:8]))
+    veh_skip = ("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")
+    # Flight model: wing geometry, drag / lift coefficients, fuel tanks
+    fm_cats = (("wing geometry", r"^(wingspan|SweptAngle|(Left|Right)(Mid|Out|In)\b|Arm\b|WingArea)"),
+               ("drag / lift", r"^(Oswalds\w*|ClTo\w*|Cl\d|ClMax\w*|CdMin\w*|Cx\w*)"),
+               ("fuel tanks", r"^(tank\d+_(capacity|priority)|SeparateFuelTanks)"))
+    fm: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(veh_skip) or subj.startswith("__"):
+            continue
+        cats = [lab for lab, rx in fm_cats if sum(bool(re.search(rx, n)) for n in notes) >= 2]
+        if cats:
+            fm.setdefault(", ".join(cats), []).extend(x.strip("▄◄ ") for x in subj.split(", "))
+    if fm:
+        hl.append("✈️ Flight model: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in fm.items()))
+    # Active protection systems and naval equipment added to vehicles
+    aps: dict = {}
+    nav: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(veh_skip) or subj.startswith("__"):
+            continue
+        for n in notes:
+            m = re.match(r"^added ActiveProtectionSystem: .*?\bmodel (\w+)", n)
+            if m:
+                aps.setdefault(m.group(1).title(), []).extend(x.strip("▄◄ ") for x in subj.split(", "))
+            for rx, lab in ((r"^added smokeScreen settings", "smoke screen added"), (r"^added shipDamageControl", "damage control added")):
+                if re.match(rx, n):
+                    nav.setdefault(lab, []).extend(x.strip("▄◄ ") for x in subj.split(", "))
+    if aps:
+        hl.append("🛡️ Active protection added: " + "; ".join(f"{', '.join(dict.fromkeys(v))} ({k})" for k, v in aps.items()))
+    if nav:
+        hl.append("🚢 Naval features: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in nav.items()))
+    # Sensors: new entries in the detection lists, newly enabled bands
+    sens_n, sens_ids, band_n = 0, [], 0
+    for subj, notes in out.items():
+        names = [x for x in subj.split(", ") if x.startswith("Sensor: ")]
+        mc = re.match(r"^(\d+) sensors with the same change", subj)
+        if not (names or mc):
+            continue
+        n_s = len(names) or int(mc.group(1))
+        lists = [n_ for n_ in notes if re.match(r"^added \d+ list entr(y|ies): ", n_)]
+        if lists:
+            sens_n += n_s
+            for n_ in lists:
+                sens_ids += [x for x in n_.split(": ", 1)[1].split("; ") if x not in sens_ids]
+        if any(re.match(r"^added band\d+: true", n_) for n_ in notes):
+            band_n += n_s
+    if sens_n or band_n:
+        bits = []
+        if sens_n:
+            bits.append(f"{sens_n} sensors list {', '.join(dict.fromkeys(sens_ids[:4]))} in their detection lists")
+        if band_n:
+            bits.append(f"a band enabled on {band_n} sensors")
+        hl.append("📡 Sensors: " + "; ".join(bits))
+    reqs = out.get("Tech tree requirements", [])
+    if reqs:
+        shown = "; ".join(reqs[:10]) + (f" (+{len(reqs) - 10})" if len(reqs) > 10 else "")
+        hl.append("🌳 Tech tree requirements (vehicles to buy before the next tier unlocks): " + shown)
     # Tech tree: tier moves ("rank: 3 → 5"), same move grouped
     tiers: dict = {}
     for subj, notes in out.items():
@@ -3496,7 +3655,11 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             continue
         keep = [n for n in notes if wkey.match(n.split(" ", 1)[0].rstrip(":")) or wkey.match(n.split(" ", 2)[1] if n.startswith("added ") else "")]
         keep += [f"reworked ({m.group(1)} lines)" for n in notes for m in [re.match(r"^large change: (\+\d+/−\d+) lines", n)] if m]
-        keep = [n for n in keep if not n.startswith(("added backGroundFactor",))][:4]
+        keep = [n for n in keep if not n.startswith(("added backGroundFactor",))]
+        tab = [n for n in keep if re.match(r"^(added )?(rangeMin|rangeMax|timeMax)\b", n) and re.search(r"\[[^\]]*,[^\]]*,[^\]]*,", n)]
+        if len(tab) >= 2:                                    # arrays of numbers say nothing: one word instead
+            keep = [n for n in keep if n not in tab] + ["range tables reworked"]
+        keep = keep[:4]
         if keep:
             wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
     if wgroups:
@@ -3870,6 +4033,10 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
                 if prev:
                     txt += f" (was after {{{{{prev}}}}})"
                 out.setdefault("{{" + ent + "}}", []).append(txt)
+        elif path.endswith("config/rank.blkx"):
+            rq = rank_req_notes(patch, raw_lines(sha, path))
+            if rq:
+                out.setdefault("Tech tree requirements", []).extend(rq)
         elif path.endswith("config/game_settings.blkx"):
             gs = game_settings_notes(patch)
             if gs:
@@ -4023,7 +4190,8 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
             unlock_ids.update(added_unlock_ids(f["patch"]))
     hl_imgs: list = []
     snd_lines = sound_notes(files, sha, parent_sha) if resolve_names and parent_sha else None
-    hl = build_highlights(files, new_only, gone_only, br_rep, lang_items, unlock_ids, out, hl_imgs, snd_lines)
+    new_names = {names.get(i) or _pretty_id(i) for i in new_only}
+    hl = build_highlights(files, new_only, gone_only, br_rep, lang_items, unlock_ids, out, hl_imgs, snd_lines, new_names)
     if hl:
         out = {"__highlights__": hl, **out}
         if hl_imgs:

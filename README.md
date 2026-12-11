@@ -74,6 +74,8 @@ The install is **per-user: no sudo, nothing outside your home directory**. It ad
 
 To **update**, `git pull` and run `./install.sh` again.
 
+**System-wide install** (or to build a package): `sudo ./install.sh --prefix /usr` puts the launchers in `/usr/bin`, the scripts in `/usr/share/wt-datamines-auto-analyzer/`, the menu entry in `/usr/share/applications/` and the icons in `/usr/share/icons/hicolor/`. With `DESTDIR=pkgroot ./install.sh --prefix /usr` the files are staged under `pkgroot/` instead (for a `.deb`, `.rpm` or `PKGBUILD`). Use the same `--prefix` with `--uninstall`.
+
 ### Run without installing
 
 Keep the scripts in the same folder (`wt_datamine_gui.py` imports `wt_datamine_watch.py` and `wt_datamine_tray.py`) and run:

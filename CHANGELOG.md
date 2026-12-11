@@ -2,6 +2,14 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.21] - 2026-12-10
+
+### Added
+- Highlights from the 2.62.0.33 analysis: tech tree requirements (vehicles to buy before the next tier, from `rank.blkx`), flight model changes (wing geometry, drag / lift, fuel tanks), active protection systems, naval equipment (smoke screen, damage control), sensor detection lists, mission areas renamed / repositioned, research cost (RP) in the economy card with the biggest moves.
+- Heavy reworks of a single area (damage model of submarines, J-35) are listed as reworked vehicles; brand-new vehicles never are.
+- Weapons: range tables of missiles are summarised ("range tables reworked") instead of listing arrays of numbers.
+- `install.sh --prefix /usr` for a system-wide install (`/usr/bin`, `/usr/share/wt-datamines-auto-analyzer`, `/usr/share/applications`, `/usr/share/icons/hicolor`) and `DESTDIR` staging for distribution packages.
+
 ## [1.5.20] - 2026-12-10
 
 ### Changed
