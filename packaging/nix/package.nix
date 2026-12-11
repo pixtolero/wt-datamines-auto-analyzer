@@ -34,11 +34,12 @@ stdenv.mkDerivation {
     DESTDIR=$stage bash ./install.sh --prefix /usr
     mkdir -p $out
     cp -r $stage/usr/. $out/
+    # only the paths the launchers point to ("/usr/share/..."), not their "#!/usr/bin/env bash" line
     substituteInPlace $out/bin/wt-datamines-auto-analyzer $out/bin/wt-datamines-watch \
-      $out/share/applications/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop \
-      --replace-quiet /usr $out
-    substituteInPlace $out/bin/wt-datamines-auto-analyzer $out/bin/wt-datamines-watch \
+      --replace-fail '"/usr/share/' "\"$out/share/" \
       --replace-fail "exec python3" "exec ${pythonEnv}/bin/python3"
+    substituteInPlace $out/share/applications/io.github.pixtolero.WtDataminesAutoAnalyzer.desktop \
+      --replace-quiet /usr/bin/ $out/bin/
     runHook postInstall
   '';
 
