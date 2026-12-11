@@ -83,6 +83,14 @@ To **update**, `git pull` and run `./install.sh` again.
 | Arch, CachyOS, Manjaro | `wt-datamines-auto-analyzer-X.Y.Z-1-any.pkg.tar.zst` | `sudo pacman -U wt-datamines-auto-analyzer-*.pkg.tar.zst` |
 | Any (Flatpak) | `wt-datamines-auto-analyzer.flatpak` | `flatpak install --user wt-datamines-auto-analyzer.flatpak` |
 
+**NixOS / Nix** (flake, built from this repository):
+
+```bash
+nix run github:pixtolero/wt-datamines-auto-analyzer              # try it
+nix profile install github:pixtolero/wt-datamines-auto-analyzer  # install for your user
+```
+On NixOS add the flake as an input and use `inputs.wt-datamines-auto-analyzer.packages.${pkgs.system}.default` in `environment.systemPackages` (or the `overlays.default` overlay). Without flakes: `nix-build` in a clone of the repository.
+
 The Flatpak has no `git` (large commits are analysed through the GitHub API instead) and *Start at login* does not work inside the sandbox yet.
 
 **System-wide install** (or to build a package): `sudo ./install.sh --prefix /usr` puts the launchers in `/usr/bin`, the scripts in `/usr/share/wt-datamines-auto-analyzer/`, the menu entry in `/usr/share/applications/` and the icons in `/usr/share/icons/hicolor/`. With `DESTDIR=pkgroot ./install.sh --prefix /usr` the files are staged under `pkgroot/` instead (for a `.deb`, `.rpm` or `PKGBUILD`). Use the same `--prefix` with `--uninstall`.

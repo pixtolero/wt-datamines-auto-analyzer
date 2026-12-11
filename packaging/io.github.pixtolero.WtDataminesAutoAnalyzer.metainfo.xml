@@ -23,6 +23,6 @@
     <binary>wt-datamines-watch</binary>
   </provides>
   <releases>
-    <release version="1.5.22" date="2026-12-11"/>
+    <release version="1.5.23" date="2026-12-11"/>
   </releases>
 </component>
