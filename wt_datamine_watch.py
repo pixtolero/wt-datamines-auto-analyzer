@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.23"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.24"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -353,6 +353,15 @@ _NEW_HL = {
            "research cost (RP)": "стоимость исследования (RP)", "purchase cost (SL)": "стоимость покупки (SL)"},
 }
 for _l, _d in _NEW_HL.items():
+    HL_TEXT[_l].update(_d)
+_MORE_HL = {
+    "fr": {"BR penalties: ": "Pénalités de BR : ", "Sensors changed: ": "Capteurs modifiés : ", "Submarine spawns removed from: ": "Spawns de sous-marins retirés de : ", "Airfield settings edited on ": "Réglages des aérodromes modifiés sur ", " maps": " cartes", " weapons (": " armes ("},
+    "it": {"BR penalties: ": "Penalità di BR: ", "Sensors changed: ": "Sensori modificati: ", "Submarine spawns removed from: ": "Spawn dei sottomarini rimossi da: ", "Airfield settings edited on ": "Impostazioni degli aeroporti modificate su ", " maps": " mappe", " weapons (": " armi ("},
+    "es": {"BR penalties: ": "Penalizaciones de BR: ", "Sensors changed: ": "Sensores modificados: ", "Submarine spawns removed from: ": "Spawns de submarinos eliminados de: ", "Airfield settings edited on ": "Ajustes de aeródromos editados en ", " maps": " mapas", " weapons (": " armas ("},
+    "de": {"BR penalties: ": "BR-Strafen: ", "Sensors changed: ": "Sensoren geändert: ", "Submarine spawns removed from: ": "U-Boot-Spawns entfernt aus: ", "Airfield settings edited on ": "Flugplatz-Einstellungen geändert auf ", " maps": " Karten", " weapons (": " Waffen ("},
+    "ru": {"BR penalties: ": "Штрафы БР: ", "Sensors changed: ": "Датчики изменены: ", "Submarine spawns removed from: ": "Спавны подлодок убраны с: ", "Airfield settings edited on ": "Настройки аэродромов изменены на ", " maps": " картах", " weapons (": " орудий ("},
+}
+for _l, _d in _MORE_HL.items():
     HL_TEXT[_l].update(_d)
 
 
@@ -3356,10 +3365,19 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         for e, o, n in items:
             if e not in new_v:
                 by_ent.setdefault(e, []).append(f"{label} {o} → {n}")
+    br_groups: dict = {}                                     # vehicles with the same BR change share one line
     for e, vals in by_ent.items():
-        hl.append("📈 " + ph(e) + ": " + ", ".join(vals))
+        br_groups.setdefault(", ".join(vals), []).append(ph(e))
+    for vals, ents in br_groups.items():
+        hl.append("📈 " + ", ".join(ents) + ": " + vals)
     if br_rep.get("penalties"):
-        hl.append(f"📈 BR penalties changed on {len(br_rep['penalties'])} vehicle(s)")
+        pen: dict = {}
+        for e, lst in br_rep["penalties"].items():
+            for mod, o, n in lst:
+                txt = (f"+{n / 3:.1f}" if o is None else f"removed (was +{o / 3:.1f})" if n is None
+                       else f"+{o / 3:.1f} → +{n / 3:.1f}")
+                pen.setdefault(("{{m:" + mod + "}}", txt), []).append(ph(e))
+        hl.append("📈 BR penalties: " + "; ".join(f"{m} {t} ({', '.join(dict.fromkeys(v))})" for (m, t), v in pen.items()))
 
     ev_txt = [n for base, key, o, n in lang_items
               if base == "special_events.csv" and o is None and n and not _HL_DESC_RE.search(key)]
@@ -3497,6 +3515,13 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     for k, (n_a, kinds) in areas.items():
         title = re.sub(r"^air_", "", k).replace("_", " ").title().replace(" Tdm", " TDM")
         hl.append(f"🎯 Mission areas: {title}: {n_a} areas renamed / repositioned ({', '.join(sorted(kinds))})")
+    sub_sp = [(m.group(1), m.group(2)) for r in (out.get("Missions") or [])
+              for m in [re.match(r"^(\w+): submarine spawns removed \((\d+) spawn blocks\)", r)] if m]
+    if sub_sp:
+        hl.append("🎯 Submarine spawns removed from: " + ", ".join(k.replace("_", " ").title() for k, _ in sub_sp))
+    airf = [m.group(1) for r in (out.get("Missions") or []) for m in [re.match(r"^(\w+): .*— airfields$", r)] if m]
+    if len(airf) >= 5:
+        hl.append(f"🎯 Airfield settings edited on {len(airf)} maps")
     # Aircraft features (arrestor hook, chutes, bay doors…) from the flight / damage model flags
     feat: dict = {}
     for subj, notes in out.items():
@@ -3577,6 +3602,18 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                 sens_ids += [x for x in n_.split(": ", 1)[1].split("; ") if x not in sens_ids]
         if any(re.match(r"^added band\d+: true", n_) for n_ in notes):
             band_n += n_s
+    chg: dict = {}                                           # sensors whose parameters changed, same change grouped
+    for subj, notes in out.items():
+        names = [x.replace("Sensor: ", "") for x in subj.split(", ") if x.startswith("Sensor: ")]
+        if not names or len(names) > 12:
+            continue
+        for n_ in notes:
+            if re.match(r"^(elevation\w*|azimuth\w*|range\w*|matchSector|limits?\w*|\w*Range)\b", n_) and "→" in n_ \
+                    and not n_.startswith("added "):
+                chg.setdefault(n_[:70], []).extend(names)
+    if chg:
+        hl.append("📡 Sensors changed: " + "; ".join(
+            f"{', '.join(list(dict.fromkeys(v))[:4])}: {k}" for k, v in list(chg.items())[:6]))
     if sens_n or band_n:
         bits = []
         if sens_n:
@@ -3663,9 +3700,14 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         if keep:
             wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
     if wgroups:
-        items = [f"{', '.join('{{w:' + n + '}}' for n in dict.fromkeys(names))}: {changes}" for changes, names in wgroups.items()]
+        def _wnames(names):
+            names = list(dict.fromkeys(names))
+            shown = ", ".join("{{w:" + n + "}}" for n in names[:3])
+            return f"{len(names)} weapons ({shown}, +{len(names) - 3})" if len(names) > 4 else ", ".join("{{w:" + n + "}}" for n in names)
+        items = [f"{_wnames(names)}: {changes}" for changes, names in wgroups.items()]
         hl.append("🚀 Weapons rebalanced: " + "; ".join(items[:12]))
     # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
+    mod_groups: dict = {}
     for subj, notes in out.items():
         if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
             continue
@@ -3686,8 +3728,10 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             bits.append("added: " + ", ".join("{{m:" + k + "}}" for k in new[:8]))
         if reworked:
             bits.append("requirements changed: " + ", ".join("{{m:" + k + "}}" for k in reworked[:8]))
-        if len(rem) + len(add) >= 2:
-            hl.append(f"🔧 {subj.lstrip('▄ ')}: modifications — " + "; ".join(bits))
+        if len(rem) + len(add) >= 2 or new:
+            mod_groups.setdefault("; ".join(bits), []).append(subj.lstrip("▄◄► "))
+    for bits_txt, subjects in mod_groups.items():
+        hl.append(f"🔧 {', '.join(subjects)}: modifications — {bits_txt}")
     for unit, skins in skin_unlock_notes(files).items():
         costs = {c for _, c in skins if c is not None}
         if len(costs) == 1:                                  # one price for all: say it once
@@ -3958,6 +4002,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     code_files: list = []
     code_paths: list = []
     mission_groups: dict = {}
+    sub_spawns: dict = {}
     newv, gonev = new_vehicles(files, sha, parent_sha)
     br_rep = br_report(files, sha, parent_sha) if resolve_names else {}
     ids = set(stems.values()) | set(newv) | set(br_rep.get("modes", {}) and
@@ -4056,6 +4101,12 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
                 # a whole mission file coming or going (e.g. the Counterattack maps re-added by a revert)
                 n_lines = f.get("additions", 0) + f.get("deletions", 0) or len(patch.splitlines())
                 mn = [f"{f['status']} mission file ({n_lines} lines)"] + mn[:4]
+            sub_rm = len(re.findall(r'(?m)^-\s+"name": "[^"]*submarine[^"]*spawn[^"]*"', patch)) \
+                - len(re.findall(r'(?m)^\+\s+"name": "[^"]*submarine[^"]*spawn[^"]*"', patch))
+            if sub_rm > 0:
+                parts_ = path.split("/missions/", 1)[-1].split("/")
+                at = next((i for i, x in enumerate(parts_) if x in ("ports", "airfields", "mainareas", "spawns")), len(parts_) - 1)
+                sub_spawns[parts_[max(at - 1, 0)]] = sub_spawns.get(parts_[max(at - 1, 0)], 0) + sub_rm
             sibling = sum(1 for x in files if x["path"].startswith("mis.vromfs.bin_u/") and x.get("patch"))
             if sibling > 2 and not mn:
                 parts = path.split("/missions/", 1)[-1].split("/")
@@ -4171,6 +4222,8 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     for section, notes in group_lang_items(lang_items).items():
         out.setdefault(section, []).extend(notes)
     # missions edited in the SAME way (same changed lines) are reported once, with the lines shown
+    for mp, cnt in sub_spawns.items():
+        out.setdefault("Missions", []).append(f"{mp}: submarine spawns removed ({cnt} spawn blocks)")
     sig_groups: dict = {}
     for grp, (n_files, adds, dels, kinds, lines) in ((k, tuple(v)) for k, v in mission_groups.items()):
         small = adds + dels <= 6 * n_files and lines        # few lines: show them, group identical edits

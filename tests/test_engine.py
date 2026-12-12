@@ -529,6 +529,9 @@ class Regression(unittest.TestCase):
                                    ["research cost (RP) 26000 → 13000", "Kamchatka Nuclear Escalation TDM",
                                     "AN/APG-81", "(Arena)", "smoke screen added",
                                     "damage control added", "wing geometry, drag / lift", "fuel tanks"]),
+        "dump_2.62.0.34.json.gz": (("🔧", "📡", "🚀", "🎯"),
+                                   ["Submarine spawns removed from: Dover", "Airfield settings edited on",
+                                    "Sensors changed: ", "8 weapons (", "EF 2000 Block 10, EF 2000a: modifications"]),
     }
 
     def _highlights(self, name):
@@ -547,6 +550,18 @@ class Regression(unittest.TestCase):
             for needle in needles:
                 with self.subTest(dump=name, needle=needle):
                     self.assertIn(needle, text)
+
+
+class BrCards(unittest.TestCase):
+    def test_br_changes_are_grouped_and_penalties_detailed(self):
+        rep = {"modes": {"Air RB": [("a", 14.7, "14.7 - 15.0"), ("b", 14.7, "14.7 - 15.0"), ("c", 14.0, "14.0 - 14.3")]},
+               "penalties": {"a": [("us_aim_9x", None, 9)], "b": [("us_aim_9x", None, 9)], "c": [("il_python_4", None, 9)]}}
+        hl = wt.build_highlights([], {}, {}, rep, [], {}, {})
+        br = [h for h in hl if h.startswith("📈")]
+        self.assertEqual(len(br), 3)
+        self.assertIn("{{a}}, {{b}}: Air RB", br[0])
+        pen = [h for h in br if "BR penalties: " in h][0]
+        self.assertIn("{{m:us_aim_9x}} +3.0 ({{a}}, {{b}})", pen)
 
 
 class MissionsAndFeatures(unittest.TestCase):

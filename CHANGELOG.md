@@ -2,6 +2,16 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.24] - 2026-12-12
+
+### Added
+- Highlights modelled on the 2.62.0.34 analysis: a detailed `📈 BR penalties:` line (modification → +0.3: vehicles), a `🎯` line for submarine spawns removed from maps and for airfield settings edited on many maps, and a `📡 Sensors changed:` line (elevation limits, range, match sector).
+- The `🔧` modifications card now also appears when a single modification is added, and vehicles with the same change share one line.
+
+### Changed
+- Vehicles with the same BR range change share one `📈` line; many weapons with the same change are shown as a count with the first names.
+- New highlight phrases translated (fr, it, es, de, ru); dump 2.62.0.34 added to the regression tests.
+
 ## [1.5.23] - 2026-12-11
 
 ### Added
