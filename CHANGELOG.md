@@ -2,6 +2,12 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.25] - 2026-12-12
+
+### Added
+- Highlights from the 2.62.0.35 analysis: `🎯` anti-air targeting added to the guns of N ground vehicles, `✈️` empty mass and engine changes, and tanks whose file was too big for the API diff now appear in `🛠 Reworked vehicles`.
+- Translations of the new phrases (fr, it, es, de, ru).
+
 ## [1.5.24] - 2026-12-12
 
 ### Added

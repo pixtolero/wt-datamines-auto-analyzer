@@ -564,6 +564,18 @@ class BrCards(unittest.TestCase):
         self.assertIn("{{m:us_aim_9x}} +3.0 ({{a}}, {{b}})", pen)
 
 
+class GroundAndMass(unittest.TestCase):
+    def test_anti_air_flight_mass_and_big_rework(self):
+        out = {"215 vehicles / units with the same change": ["accuracyAir: 0 → 1"],
+               "T-80B, T-72": ["added targetPriority: [0, 1]"] * 1,
+               "AJ37": ["empty mass: 10900 → 10200 (-6%)"],
+               "Jagdtiger": ["heavily reworked: 473 lines changed (diff too large for the API)"]}
+        hl = "\n".join(wt.build_highlights([], {}, {}, {}, [], {}, out))
+        self.assertIn("Anti-air targeting added to the guns of 217 ground", hl)
+        self.assertIn("AJ37: empty mass 10900 → 10200 kg", hl)
+        self.assertIn("Jagdtiger — model / armour data reworked", hl)
+
+
 class MissionsAndFeatures(unittest.TestCase):
     def _hl(self, out, icon):
         return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]

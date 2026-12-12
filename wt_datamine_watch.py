@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.24"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.25"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -362,6 +362,15 @@ _MORE_HL = {
     "ru": {"BR penalties: ": "Штрафы БР: ", "Sensors changed: ": "Датчики изменены: ", "Submarine spawns removed from: ": "Спавны подлодок убраны с: ", "Airfield settings edited on ": "Настройки аэродромов изменены на ", " maps": " картах", " weapons (": " орудий ("},
 }
 for _l, _d in _MORE_HL.items():
+    HL_TEXT[_l].update(_d)
+_MORE2_HL = {
+    "fr": {"Anti-air targeting added to the guns of ": "Ciblage anti-aérien ajouté aux armes de ", " ground vehicles / units": " véhicules / unités terrestres", "model / armour data reworked": "données de modèle / blindage retravaillées", "engine power / RPM": "puissance moteur / régime", "empty mass ": "masse à vide "},
+    "it": {"Anti-air targeting added to the guns of ": "Puntamento antiaereo aggiunto alle armi di ", " ground vehicles / units": " veicoli / unità terrestri", "model / armour data reworked": "dati di modello / corazza rielaborati", "engine power / RPM": "potenza motore / giri", "empty mass ": "massa a vuoto "},
+    "es": {"Anti-air targeting added to the guns of ": "Puntería antiaérea añadida a las armas de ", " ground vehicles / units": " vehículos / unidades terrestres", "model / armour data reworked": "datos de modelo / blindaje reelaborados", "engine power / RPM": "potencia del motor / RPM", "empty mass ": "masa en vacío "},
+    "de": {"Anti-air targeting added to the guns of ": "Fliegerabwehr-Zielen hinzugefügt für Waffen von ", " ground vehicles / units": " Bodenfahrzeugen / Einheiten", "model / armour data reworked": "Modell- / Panzerungsdaten überarbeitet", "engine power / RPM": "Motorleistung / Drehzahl", "empty mass ": "Leermasse "},
+    "ru": {"Anti-air targeting added to the guns of ": "Добавлено наведение на воздушные цели у оружия ", " ground vehicles / units": " наземных машин / единиц", "model / armour data reworked": "данные модели / брони переработаны", "engine power / RPM": "мощность двигателя / обороты", "empty mass ": "масса пустого "},
+}
+for _l, _d in _MORE2_HL.items():
     HL_TEXT[_l].update(_d)
 
 
@@ -3554,8 +3563,29 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         cats = [lab for lab, rx in parts_re if sum(bool(re.search(rx, n)) for n in notes) >= 6]
         if len(cats) >= 2 or (cats and len(notes) >= 60):        # a single area is enough when the list is long
             rew.append(f"{subj.strip('▄◄ ')} — {', '.join(cats)}")
+    big: list = []                                           # vehicles whose file was too big for the API diff
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")) or subj.startswith("__"):
+            continue
+        if not any(n_.startswith("heavily reworked") for n_ in notes) or subj.strip("▄◄ ") in (new_names or ()):
+            continue
+        ap = next((n_.split(": ", 1)[1].split(", ") for n_ in notes if n_.startswith("applies to: ")), None)
+        names_ = ap or [x.strip("▄◄ ") for x in subj.split(", ")]
+        big += [x for x in names_ if x not in big and not re.match(r"^\d+ vehicles", x)]
+    if big and not rew:
+        rew.append(f"{', '.join(big[:8])}{f' (+{len(big) - 8})' if len(big) > 8 else ''} — model / armour data reworked")
     if rew:
         hl.append("🛠 Reworked vehicles: " + "; ".join(rew[:8]))
+    # Ground vehicles that can now shoot at aircraft (accuracyAir / targetPriority added)
+    n_aa = 0
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")) or subj.startswith("__"):
+            continue
+        if any(re.match(r"^(accuracyAir: 0 → [1-9]|added targetPriority\b)", n_) for n_ in notes):
+            m_ = re.match(r"^(\d+) vehicles", subj)
+            n_aa += int(m_.group(1)) if m_ else len([x for x in subj.split(", ") if x.strip()])
+    if n_aa >= 5:
+        hl.append(f"🎯 Anti-air targeting added to the guns of {n_aa} ground vehicles / units")
     veh_skip = ("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")
     # Flight model: wing geometry, drag / lift coefficients, fuel tanks
     fm_cats = (("wing geometry", r"^(wingspan|SweptAngle|(Left|Right)(Mid|Out|In)\b|Arm\b|WingArea)"),
@@ -3565,6 +3595,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     for subj, notes in out.items():
         if subj.startswith(veh_skip) or subj.startswith("__"):
             continue
+        em = [m_ for n_ in notes for m_ in [re.match(r"^empty mass: (\d+) → (\d+)", n_)] if m_]
+        if em:
+            fm.setdefault(f"empty mass {em[0].group(1)} → {em[0].group(2)} kg", []).extend(x.strip("▄◄ ") for x in subj.split(", "))
+        eng = [n_ for n_ in notes if re.match(r"^(manifold pressure|RPM\d*)\b.*→", n_)]
+        if eng and len(subj) < 40:
+            fm.setdefault("engine power / RPM", []).extend(x.strip("▄◄ ") for x in subj.split(", "))
         cats = [lab for lab, rx in fm_cats if sum(bool(re.search(rx, n)) for n in notes) >= 2]
         if cats:
             fm.setdefault(", ".join(cats), []).extend(x.strip("▄◄ ") for x in subj.split(", "))
