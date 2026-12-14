@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.26] - 2026-12-14
+
+### Fixed
+- Start at login: an autostart entry pointing to a launcher that no longer exists (for example `~/.local/bin` after switching from `install.sh` to a package) is repaired when the app starts, so it is launched at the next login.
+
 ## [1.5.25] - 2026-12-12
 
 ### Added

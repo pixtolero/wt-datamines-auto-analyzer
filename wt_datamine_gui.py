@@ -941,6 +941,25 @@ def set_autostart(on: bool) -> bool:
         return False
 
 
+def refresh_autostart() -> bool:
+    """Repairs an autostart entry whose launcher no longer exists (e.g. moved from install.sh to a package)."""
+    try:
+        if not AUTOSTART_FILE.exists():
+            return False
+        m = re.search(r"(?m)^Exec=(.+?)\s+--background\s*$", AUTOSTART_FILE.read_text(encoding="utf-8"))
+        if not m:
+            return False
+        cmd = shlex.split(m.group(1))
+        if cmd and Path(cmd[0]).exists():
+            return False
+        return set_autostart(True)
+    except (OSError, ValueError):
+        return False
+
+
+refresh_autostart()
+
+
 _cfg0 = load_config()
 if _cfg0.get("discord_highlights_only") is True:
     wt.DISCORD_HIGHLIGHTS_ONLY = True
