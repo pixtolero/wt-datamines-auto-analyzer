@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.26"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.27"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -371,6 +371,15 @@ _MORE2_HL = {
     "ru": {"Anti-air targeting added to the guns of ": "Добавлено наведение на воздушные цели у оружия ", " ground vehicles / units": " наземных машин / единиц", "model / armour data reworked": "данные модели / брони переработаны", "engine power / RPM": "мощность двигателя / обороты", "empty mass ": "масса пустого "},
 }
 for _l, _d in _MORE2_HL.items():
+    HL_TEXT[_l].update(_d)
+_MORE3_HL = {
+    "fr": {"IR brightness multipliers ": "Multiplicateurs de luminosité IR ", " helicopters / aircraft": " hélicoptères / avions", "New camouflages for ": "Nouveaux camouflages pour ", " vehicle: ": " véhicule : ", " vehicles: ": " véhicules : "},
+    "it": {"IR brightness multipliers ": "Moltiplicatori di luminosità IR ", " helicopters / aircraft": " elicotteri / aerei", "New camouflages for ": "Nuove mimetiche per ", " vehicle: ": " veicolo: ", " vehicles: ": " veicoli: "},
+    "es": {"IR brightness multipliers ": "Multiplicadores de brillo IR ", " helicopters / aircraft": " helicópteros / aviones", "New camouflages for ": "Nuevos camuflajes para ", " vehicle: ": " vehículo: ", " vehicles: ": " vehículos: "},
+    "de": {"IR brightness multipliers ": "IR-Helligkeitsmultiplikatoren ", " helicopters / aircraft": " Hubschrauber / Flugzeuge", "New camouflages for ": "Neue Tarnungen für ", " vehicle: ": " Fahrzeug: ", " vehicles: ": " Fahrzeuge: "},
+    "ru": {"IR brightness multipliers ": "Множители ИК-яркости ", " helicopters / aircraft": " вертолётов / самолётов", "New camouflages for ": "Новые камуфляжи для ", " vehicle: ": " машины: ", " vehicles: ": " машин: "},
+}
+for _l, _d in _MORE3_HL.items():
     HL_TEXT[_l].update(_d)
 
 
@@ -3692,6 +3701,10 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                     ids += [re.sub(r"^" + pre, "", x.strip()) for x in subj.split(", ")]
             if ids:
                 ids = [i for i in dict.fromkeys(ids) if "adapter" not in i]
+                irm = [i for i in ids if i.startswith("ir_reduce_multipliers")]
+                if irm and label == "weapon":
+                    hl.append(f"🛩️ IR brightness multipliers {'added' if mark == 'New' else 'removed'} for {len(irm)} helicopters / aircraft")
+                    ids = [i for i in ids if i not in irm]
                 if not ids:
                     continue
                 shown = ", ".join(("{{w:%s}}" % i) if label == "weapon" else i for i in ids[:10])
@@ -3768,7 +3781,19 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             mod_groups.setdefault("; ".join(bits), []).append(subj.lstrip("▄◄► "))
     for bits_txt, subjects in mod_groups.items():
         hl.append(f"🔧 {', '.join(subjects)}: modifications — {bits_txt}")
-    for unit, skins in skin_unlock_notes(files).items():
+    all_skins = skin_unlock_notes(files)
+    if len(all_skins) >= 6:                                  # a skin pack for many vehicles: one line per price
+        by_tail: dict = {}
+        for unit, skins in all_skins.items():
+            costs = {c for _, c in skins if c is not None}
+            c0 = next(iter(costs)) if len(costs) == 1 else None
+            tail = ("" if c0 is None and costs else " — free" if c0 == 0 else " — not sold for GE" if c0 is not None and c0 < 0
+                    else f" — {c0} GE each" if c0 else "")
+            by_tail.setdefault(tail, []).append(f"{ph(unit)} ×{len(skins)}")
+        for tail, units in by_tail.items():
+            hl.append(f"🎨 New camouflages for {len(units)} vehicle{'s' if len(units) > 1 else ''}: " + ", ".join(units) + tail)
+        all_skins = {}
+    for unit, skins in all_skins.items():
         costs = {c for _, c in skins if c is not None}
         if len(costs) == 1:                                  # one price for all: say it once
             c0 = next(iter(costs))
@@ -3780,7 +3805,22 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     for n_ in out.get("Missions", []):
         if "join-in-progress" in n_:
             hl.append("🗺️ Mission: " + _one_line(n_, 400))
-    hl.extend(sound_lines if sound_lines is not None else sound_notes(files))
+    snd = list(sound_lines if sound_lines is not None else sound_notes(files))
+    per_file: dict = {}
+    rest = []
+    for l_ in snd:
+        m_ = re.match(r"^🔊 Sound changed in (\S+): (.*)$", l_)
+        if m_:
+            per_file.setdefault(m_.group(1), []).append(m_.group(2))
+        else:
+            rest.append(l_)
+    same: dict = {}
+    for f_, chg_ in per_file.items():
+        same.setdefault("; ".join(dict.fromkeys(chg_)), []).append(f_)
+    for chg_, fl in same.items():
+        names_ = ", ".join(x.replace(".blkx", "") for x in fl[:6]) + (f" (+{len(fl) - 6})" if len(fl) > 6 else "")
+        hl.append(f"🔊 Sound changed in {names_}: " + chg_[:300])
+    hl.extend(rest)
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
         hl.append("🏆 New trophy: " + ", ".join(t))

@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.27] - 2026-12-16
+
+### Changed
+- Highlights from the 2.63.0.5 analysis: a skin pack for many vehicles is now one `🎨` line per price (instead of one line per vehicle), identical sound changes across files are merged, and the helicopter IR brightness multipliers are counted instead of listed as new weapons.
+
 ## [1.5.26] - 2026-12-14
 
 ### Fixed

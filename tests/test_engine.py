@@ -576,6 +576,15 @@ class GroundAndMass(unittest.TestCase):
         self.assertIn("Jagdtiger — model / armour data reworked", hl)
 
 
+class CompactCards(unittest.TestCase):
+    def test_sounds_and_ir_multipliers_are_merged(self):
+        snd = ["🔊 Sound changed in a.blkx: TrackSoundName x → y", "🔊 Sound changed in b.blkx: TrackSoundName x → y"]
+        out = {"Weapon: ir_reduce_multipliers_a_129, Weapon: ir_reduce_multipliers_ah_1g": ["added file"]}
+        hl = wt.build_highlights([], {}, {}, {}, [], {}, out, None, snd)
+        self.assertIn("🔊 Sound changed in a, b: TrackSoundName x → y", hl)
+        self.assertTrue(any(h.startswith("🛩️ IR brightness multipliers added for 2") for h in hl))
+
+
 class MissionsAndFeatures(unittest.TestCase):
     def _hl(self, out, icon):
         return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]
