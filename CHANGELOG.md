@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.28] - 2026-12-16
+
+### Changed
+- Highlights from the 2.63.0.9 analysis: skin packs merge the same aircraft sold in several nations (`F-35A ×13 (6 variants)`), vehicles with a big damage-model / armour rework (HIMAG-A) appear in `🛠 Reworked vehicles`, and a `🚢` line reports the submarine mine / torpedo drop speed change.
+
 ## [1.5.27] - 2026-12-16
 
 ### Changed

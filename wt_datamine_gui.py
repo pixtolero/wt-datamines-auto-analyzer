@@ -246,7 +246,7 @@ STRINGS = {
         "bg_hint_body": "New commits will still trigger notifications. Open the app menu and choose Quit to exit completely.",
         "about_thanks": "Data & thanks",
         "about_gaijin": "Not affiliated with, or endorsed by, Gaijin Entertainment. War Thunder is a trademark of Gaijin Entertainment.",
-        "prefs_png": "Send highlights as a PNG image", "prefs_png_sub": "Instead of embeds: one picture of all the highlight cards (the images follow). Falls back to embeds if there are none", "prefs_token": "GitHub token",
+        "prefs_attach": "Attach the game images", "prefs_attach_sub": "Add the new / changed game images (vehicle art, icons…) to the Discord messages. Turn off to send text only", "prefs_png": "Send highlights as a PNG image", "prefs_png_sub": "Instead of embeds: one picture of all the highlight cards (the images follow). Falls back to embeds if there are none", "prefs_token": "GitHub token",
         "prefs_token_sub": "Raises the API limit from 60 to 5000 requests/hour (no permission needed)",
         "token_saved": "Token saved",
         "token_cleared": "Token removed",
@@ -335,7 +335,7 @@ STRINGS = {
         "bg_hint_body": "Les nouveaux commits déclencheront toujours une notification. Menu de l'app → Quitter pour fermer complètement.",
         "about_thanks": "Données & remerciements",
         "about_gaijin": "Non affilié à Gaijin Entertainment ni approuvé par celle-ci. War Thunder est une marque de Gaijin Entertainment.",
-        "prefs_png": "Envoyer les highlights en image PNG", "prefs_png_sub": "Au lieu des embeds : une image de toutes les cartes de highlights (les images suivent). Retour aux embeds s'il n'y en a pas", "prefs_token": "Jeton GitHub",
+        "prefs_attach": "Joindre les images du jeu", "prefs_attach_sub": "Ajoute les images nouvelles / modifiées du jeu (visuels de véhicules, icônes…) aux messages Discord. Désactivez pour n'envoyer que du texte", "prefs_png": "Envoyer les highlights en image PNG", "prefs_png_sub": "Au lieu des embeds : une image de toutes les cartes de highlights (les images suivent). Retour aux embeds s'il n'y en a pas", "prefs_token": "Jeton GitHub",
         "prefs_token_sub": "Passe la limite de l'API de 60 à 5000 requêtes/heure (aucune permission requise)",
         "token_saved": "Jeton enregistré",
         "token_cleared": "Jeton supprimé",
@@ -469,7 +469,7 @@ STRINGS = {
         "bg_hint_body": "I nuovi commit invieranno comunque notifiche. Menu dell'app → Esci per chiudere del tutto.",
         "about_thanks": "Dati e ringraziamenti",
         "about_gaijin": "Non affiliato né approvato da Gaijin Entertainment. War Thunder è un marchio di Gaijin Entertainment.",
-        "prefs_png": "Invia gli highlight come immagine PNG", "prefs_png_sub": "Al posto degli embed: un'immagine con tutte le schede degli highlight (seguono le immagini). Se non ce ne sono, usa gli embed", "prefs_token": "Token GitHub",
+        "prefs_attach": "Allega le immagini del gioco", "prefs_attach_sub": "Aggiunge le immagini nuove / modificate del gioco (grafiche dei veicoli, icone…) ai messaggi Discord. Disattiva per inviare solo testo", "prefs_png": "Invia gli highlight come immagine PNG", "prefs_png_sub": "Al posto degli embed: un'immagine con tutte le schede degli highlight (seguono le immagini). Se non ce ne sono, usa gli embed", "prefs_token": "Token GitHub",
         "prefs_token_sub": "Porta il limite dell'API da 60 a 5000 richieste/ora (nessun permesso richiesto)",
         "token_saved": "Token salvato",
         "token_cleared": "Token rimosso",
@@ -603,7 +603,7 @@ STRINGS = {
         "bg_hint_body": "Los commits nuevos seguirán enviando notificaciones. Menú de la app → Salir para cerrar del todo.",
         "about_thanks": "Datos y agradecimientos",
         "about_gaijin": "No está afiliado ni respaldado por Gaijin Entertainment. War Thunder es una marca de Gaijin Entertainment.",
-        "prefs_png": "Enviar los highlights como imagen PNG", "prefs_png_sub": "En lugar de embeds: una imagen con todas las tarjetas de highlights (las imágenes van después). Si no hay, se usan embeds", "prefs_token": "Token de GitHub",
+        "prefs_attach": "Adjuntar las imágenes del juego", "prefs_attach_sub": "Añade las imágenes nuevas / modificadas del juego (arte de vehículos, iconos…) a los mensajes de Discord. Desactívalo para enviar solo texto", "prefs_png": "Enviar los highlights como imagen PNG", "prefs_png_sub": "En lugar de embeds: una imagen con todas las tarjetas de highlights (las imágenes van después). Si no hay, se usan embeds", "prefs_token": "Token de GitHub",
         "prefs_token_sub": "Sube el límite de la API de 60 a 5000 solicitudes/hora (sin permisos)",
         "token_saved": "Token guardado",
         "token_cleared": "Token eliminado",
@@ -737,7 +737,7 @@ STRINGS = {
         "bg_hint_body": "Уведомления о новых коммитах продолжат приходить. Чтобы выйти полностью, выберите в меню «Выйти».",
         "about_thanks": "Данные и благодарности",
         "about_gaijin": "Не связано с Gaijin Entertainment и не одобрено ею. War Thunder — товарный знак Gaijin Entertainment.",
-        "prefs_png": "Отправлять хайлайты картинкой PNG", "prefs_png_sub": "Вместо эмбедов: одна картинка со всеми карточками (изображения следом). Если хайлайтов нет, отправляются эмбеды", "prefs_token": "Токен GitHub",
+        "prefs_attach": "Прикреплять изображения игры", "prefs_attach_sub": "Добавляет новые / изменённые изображения игры (рисунки техники, иконки…) к сообщениям Discord. Выключите, чтобы отправлять только текст", "prefs_png": "Отправлять хайлайты картинкой PNG", "prefs_png_sub": "Вместо эмбедов: одна картинка со всеми карточками (изображения следом). Если хайлайтов нет, отправляются эмбеды", "prefs_token": "Токен GitHub",
         "prefs_token_sub": "Увеличивает лимит API с 60 до 5000 запросов в час (права не нужны)",
         "token_saved": "Токен сохранён",
         "token_cleared": "Токен удалён",
@@ -871,7 +871,7 @@ STRINGS = {
         "bg_hint_body": "Neue Commits lösen weiterhin Benachrichtigungen aus. Zum vollständigen Beenden im Menü „Beenden“ wählen.",
         "about_thanks": "Daten & Dank",
         "about_gaijin": "Nicht mit Gaijin Entertainment verbunden und nicht von ihr unterstützt. War Thunder ist eine Marke von Gaijin Entertainment.",
-        "prefs_png": "Highlights als PNG-Bild senden", "prefs_png_sub": "Statt Embeds: ein Bild mit allen Highlight-Karten (die Bilder folgen). Ohne Highlights werden Embeds gesendet", "prefs_token": "GitHub-Token",
+        "prefs_attach": "Spielbilder anhängen", "prefs_attach_sub": "Fügt neue / geänderte Spielbilder (Fahrzeuggrafiken, Symbole…) den Discord-Nachrichten hinzu. Ausschalten, um nur Text zu senden", "prefs_png": "Highlights als PNG-Bild senden", "prefs_png_sub": "Statt Embeds: ein Bild mit allen Highlight-Karten (die Bilder folgen). Ohne Highlights werden Embeds gesendet", "prefs_token": "GitHub-Token",
         "prefs_token_sub": "Hebt das API-Limit von 60 auf 5000 Anfragen/Stunde (keine Berechtigung nötig)",
         "token_saved": "Token gespeichert",
         "token_cleared": "Token entfernt",
@@ -1210,6 +1210,7 @@ def discord_pngs(lines: list) -> list:
 APP_WINDOW: list = []
 wt.DISCORD_RENDERER = discord_pngs
 wt.DISCORD_AS_IMAGE = load_config().get("discord_as_image") is True
+wt.DISCORD_ATTACH_IMAGES = load_config().get("discord_attach_images") is not False     # on unless switched off
 
 
 def put_image(win, texture) -> str:
@@ -2470,6 +2471,9 @@ class Window(Adw.ApplicationWindow):
         png_row = Adw.SwitchRow(title=tr("prefs_png"), subtitle=tr("prefs_png_sub"), active=wt.DISCORD_AS_IMAGE)
         png_row.connect("notify::active", self._on_png_toggled)
         hook.add(png_row)
+        att_row = Adw.SwitchRow(title=tr("prefs_attach"), subtitle=tr("prefs_attach_sub"), active=wt.DISCORD_ATTACH_IMAGES)
+        att_row.connect("notify::active", self._on_attach_toggled)
+        hook.add(att_row)
         test_row = Adw.ActionRow(title=tr("prefs_test"), subtitle=tr("prefs_test_sub"))
         test_btn = Gtk.Button(label=tr("prefs_test_btn"), valign=Gtk.Align.CENTER)
         test_btn.connect("clicked", self._on_test_discord)
@@ -2570,6 +2574,12 @@ class Window(Adw.ApplicationWindow):
     def _on_ver_notif_toggled(self, row, _):
         cfg = load_config()
         cfg["notify_versions"] = row.get_active()
+        save_config(cfg)
+
+    def _on_attach_toggled(self, row, _):
+        wt.DISCORD_ATTACH_IMAGES = row.get_active()
+        cfg = load_config()
+        cfg["discord_attach_images"] = wt.DISCORD_ATTACH_IMAGES
         save_config(cfg)
 
     def _on_png_toggled(self, row, _):

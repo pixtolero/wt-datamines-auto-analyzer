@@ -585,6 +585,48 @@ class CompactCards(unittest.TestCase):
         self.assertTrue(any(h.startswith("🛩️ IR brightness multipliers added for 2") for h in hl))
 
 
+class SkinFamilies(unittest.TestCase):
+    def test_nation_variants_are_merged(self):
+        sk = {"f_35a_raaf": [("a", 200), ("b", 200)], "f_35a_jp": [("c", 200)], "f_35i_adir": [("d", 200)],
+              "x_1": [("e", 200)], "y_2": [("e", 200)], "z_3": [("e", 200)]}
+        orig = wt.skin_unlock_notes
+        wt.skin_unlock_notes = lambda files: sk
+        try:
+            hl = wt.build_highlights([], {}, {}, {}, [], {}, {}, None, [])
+        finally:
+            wt.skin_unlock_notes = orig
+        self.assertTrue(any("{{f_35a_raaf}} ×3 (2 variants)" in h for h in hl))
+
+
+class SmallDumps(unittest.TestCase):
+    def test_hidden_br_night_vision_and_fpv_thermal(self):
+        out = {"Fokker D.VII": ["BR is no longer hidden"],
+               "Weapon: su_kh_59mk2, Weapon: us_agm_154c1_jsow": ["hasNightVision: false → true"],
+               "12 vehicles / units with the same change": ["added fpvShellThermal: resolution 800–600", "applies to: AV-8B (NA), MiG-35"]}
+        hl = "\n".join(wt.build_highlights([], {}, {}, {}, [], {}, out))
+        self.assertIn("📈 BR no longer hidden: Fokker D.VII", hl)
+        self.assertIn("🎯 Night vision enabled in FPV mode: {{w:su_kh_59mk2}}, {{w:us_agm_154c1_jsow}}", hl)
+        self.assertIn("added to 2 aircraft: AV-8B (NA), MiG-35", hl)
+
+
+class AttachImagesOption(unittest.TestCase):
+    def test_images_are_left_out_when_the_option_is_off(self):
+        seen = []
+        orig = (wt.post_discord_messages, wt.DISCORD_ATTACH_IMAGES, wt.DISCORD_HIGHLIGHTS_ONLY, wt.highlight_attachments)
+        wt.post_discord_messages = lambda msgs, att: seen.append(list(att)) or True
+        wt.highlight_attachments = lambda *a, **k: ["x.png"]
+        wt.DISCORD_HIGHLIGHTS_ONLY = True
+        try:
+            commit = {"sha": "a" * 40, "message": "m", "url": "", "author": "x", "date": ""}
+            det = {"__highlights__": ["🆕 New vehicles: A"], "__images__": ["x"]}
+            for flag, expected in ((True, ["x.png"]), (False, [])):
+                wt.DISCORD_ATTACH_IMAGES = flag
+                wt.send_discord_alert(commit, {}, [], [], False, ["y.png"], None, det)
+                self.assertEqual(seen[-1], expected)
+        finally:
+            (wt.post_discord_messages, wt.DISCORD_ATTACH_IMAGES, wt.DISCORD_HIGHLIGHTS_ONLY, wt.highlight_attachments) = orig
+
+
 class MissionsAndFeatures(unittest.TestCase):
     def _hl(self, out, icon):
         return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]

@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.27"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.28"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -373,11 +373,11 @@ _MORE2_HL = {
 for _l, _d in _MORE2_HL.items():
     HL_TEXT[_l].update(_d)
 _MORE3_HL = {
-    "fr": {"IR brightness multipliers ": "Multiplicateurs de luminosité IR ", " helicopters / aircraft": " hélicoptères / avions", "New camouflages for ": "Nouveaux camouflages pour ", " vehicle: ": " véhicule : ", " vehicles: ": " véhicules : "},
-    "it": {"IR brightness multipliers ": "Moltiplicatori di luminosità IR ", " helicopters / aircraft": " elicotteri / aerei", "New camouflages for ": "Nuove mimetiche per ", " vehicle: ": " veicolo: ", " vehicles: ": " veicoli: "},
-    "es": {"IR brightness multipliers ": "Multiplicadores de brillo IR ", " helicopters / aircraft": " helicópteros / aviones", "New camouflages for ": "Nuevos camuflajes para ", " vehicle: ": " vehículo: ", " vehicles: ": " vehículos: "},
-    "de": {"IR brightness multipliers ": "IR-Helligkeitsmultiplikatoren ", " helicopters / aircraft": " Hubschrauber / Flugzeuge", "New camouflages for ": "Neue Tarnungen für ", " vehicle: ": " Fahrzeug: ", " vehicles: ": " Fahrzeuge: "},
-    "ru": {"IR brightness multipliers ": "Множители ИК-яркости ", " helicopters / aircraft": " вертолётов / самолётов", "New camouflages for ": "Новые камуфляжи для ", " vehicle: ": " машины: ", " vehicles: ": " машин: "},
+    "fr": {"BR no longer hidden: ": "BR n'est plus masqué : ", "Night vision enabled in FPV mode: ": "Vision nocturne activée en mode FPV : ", "FPV missile thermal camera added to ": "Caméra thermique FPV ajoutée à ", " aircraft: ": " avions : ", "Drop speed of mines / torpedoes ": "Vitesse de largage des mines / torpilles ", " variants)": " variantes)", "IR brightness multipliers ": "Multiplicateurs de luminosité IR ", " helicopters / aircraft": " hélicoptères / avions", "New camouflages for ": "Nouveaux camouflages pour ", " vehicle: ": " véhicule : ", " vehicles: ": " véhicules : "},
+    "it": {"BR no longer hidden: ": "BR non più nascosto: ", "Night vision enabled in FPV mode: ": "Visione notturna attivata in modalità FPV: ", "FPV missile thermal camera added to ": "Termocamera FPV aggiunta a ", " aircraft: ": " aerei: ", "Drop speed of mines / torpedoes ": "Velocità di rilascio di mine / siluri ", " variants)": " varianti)", "IR brightness multipliers ": "Moltiplicatori di luminosità IR ", " helicopters / aircraft": " elicotteri / aerei", "New camouflages for ": "Nuove mimetiche per ", " vehicle: ": " veicolo: ", " vehicles: ": " veicoli: "},
+    "es": {"BR no longer hidden: ": "BR ya no oculto: ", "Night vision enabled in FPV mode: ": "Visión nocturna activada en modo FPV: ", "FPV missile thermal camera added to ": "Cámara térmica FPV añadida a ", " aircraft: ": " aviones: ", "Drop speed of mines / torpedoes ": "Velocidad de lanzamiento de minas / torpedos ", " variants)": " variantes)", "IR brightness multipliers ": "Multiplicadores de brillo IR ", " helicopters / aircraft": " helicópteros / aviones", "New camouflages for ": "Nuevos camuflajes para ", " vehicle: ": " vehículo: ", " vehicles: ": " vehículos: "},
+    "de": {"BR no longer hidden: ": "BR nicht mehr versteckt: ", "Night vision enabled in FPV mode: ": "Nachtsicht im FPV-Modus aktiviert: ", "FPV missile thermal camera added to ": "FPV-Wärmebildkamera hinzugefügt für ", " aircraft: ": " Flugzeuge: ", "Drop speed of mines / torpedoes ": "Abwurfgeschwindigkeit von Minen / Torpedos ", " variants)": " Varianten)", "IR brightness multipliers ": "IR-Helligkeitsmultiplikatoren ", " helicopters / aircraft": " Hubschrauber / Flugzeuge", "New camouflages for ": "Neue Tarnungen für ", " vehicle: ": " Fahrzeug: ", " vehicles: ": " Fahrzeuge: "},
+    "ru": {"BR no longer hidden: ": "БР больше не скрыт: ", "Night vision enabled in FPV mode: ": "Ночное видение в режиме FPV включено: ", "FPV missile thermal camera added to ": "Тепловизор FPV добавлен для ", " aircraft: ": " самолётов: ", "Drop speed of mines / torpedoes ": "Скорость сброса мин / торпед ", " variants)": " вариантов)", "IR brightness multipliers ": "Множители ИК-яркости ", " helicopters / aircraft": " вертолётов / самолётов", "New camouflages for ": "Новые камуфляжи для ", " vehicle: ": " машины: ", " vehicles: ": " машин: "},
 }
 for _l, _d in _MORE3_HL.items():
     HL_TEXT[_l].update(_d)
@@ -395,6 +395,7 @@ def localize_highlight(line: str, lang: str | None = None) -> str:
 
 
 DISCORD_AS_IMAGE = False          # GUI option: send the highlights as PNG picture(s) instead of embeds
+DISCORD_ATTACH_IMAGES = True      # GUI option: attach the changed game images to the Discord messages
 DISCORD_RENDERER = None           # set by the GUI: callable(list of highlight lines) -> list of PNG bytes
 DISCORD_HIGHLIGHTS_ONLY = os.getenv("DATAMINE_DISCORD_HIGHLIGHTS_ONLY", "").strip().lower() in ("1", "true", "yes", "on")
 
@@ -1518,6 +1519,8 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
     """Post one rich embed per interesting commit. Returns True on success.
     With DISCORD_HIGHLIGHTS_ONLY, only the highlights are sent (a commit without any sends nothing)."""
     hl_only = DISCORD_HIGHLIGHTS_ONLY and details is not None
+    if not DISCORD_ATTACH_IMAGES:
+        attachments = []
     img_hl = (details or {}).get("__highlights__") or []
     if DISCORD_AS_IMAGE and DISCORD_RENDERER and img_hl:
         try:
@@ -1526,13 +1529,14 @@ def send_discord_alert(commit: dict, found: dict, vehicle_names: list, big_deals
             print(RED(f"  Could not render the highlights image ({exc}), sending embeds."))
             pngs = None
         if pngs:
-            return send_discord_pngs(commit, pngs, highlight_attachments(commit["sha"], (details or {}).get("__images__") or []))
+            return send_discord_pngs(commit, pngs, highlight_attachments(commit["sha"], (details or {}).get("__images__") or [])
+                                     if DISCORD_ATTACH_IMAGES else [])
     if hl_only:
         hl = [localize_highlight(l) for l in details.get("__highlights__") or []]
         if not hl:
             print(DIM("  Discord: highlights-only mode and no highlight in this commit, nothing sent."))
             return True
-        attachments = highlight_attachments(commit["sha"], details.get("__images__") or [])
+        attachments = highlight_attachments(commit["sha"], details.get("__images__") or []) if DISCORD_ATTACH_IMAGES else []
         return send_discord_highlights(commit, hl, attachments, EMBED_COLORS["big"] if big_deals else None)
     sections = []
     hl = [localize_highlight(l) for l in (details or {}).get("__highlights__") or []]
@@ -3570,7 +3574,10 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         if re.sub(r"[{}▄◄ ]", "", subj) in new_v or subj.strip("▄◄ ") in (new_names or ()):   # a new vehicle is not a "rework"
             continue
         cats = [lab for lab, rx in parts_re if sum(bool(re.search(rx, n)) for n in notes) >= 6]
-        if len(cats) >= 2 or (cats and len(notes) >= 60):        # a single area is enough when the list is long
+        if not cats and sum(bool(re.search(r"\d+ blocks|_dm\b", n)) for n in notes) >= 10:
+            cats = ["damage model / armour"]
+        if len(cats) >= 2 or (cats and len(notes) >= 60) or (cats == ["damage model"] and sum(bool(re.search(r"\d+ blocks|_dm\b", n)) for n in notes) >= 20) \
+                or cats == ["damage model / armour"]:        # a single area is enough when the list is long
             rew.append(f"{subj.strip('▄◄ ')} — {', '.join(cats)}")
     big: list = []                                           # vehicles whose file was too big for the API diff
     for subj, notes in out.items():
@@ -3709,6 +3716,32 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                     continue
                 shown = ", ".join(("{{w:%s}}" % i) if label == "weapon" else i for i in ids[:10])
                 hl.append(f"🧰 {mark} {label}{'s' if len(ids) > 1 else ''}: {shown}" + (f" (+{len(ids) - 10})" if len(ids) > 10 else ""))
+    unhid, nv, fpv = [], [], []
+    for subj, notes in out.items():
+        if subj.startswith("__"):
+            continue
+        names_ = [re.sub(r"^[^\w{(]+", "", x) for x in subj.split(", ")]
+        if any(n_ == "BR is no longer hidden" for n_ in notes):
+            unhid += names_
+        if subj.startswith("Weapon") and any(re.match(r"^hasNightVision: false → true", n_) for n_ in notes):
+            nv += [x.replace("Weapon: ", "") for x in names_]
+        if any(n_.startswith("added fpvShellThermal") for n_ in notes):
+            ap = next((n_.split(": ", 1)[1].split(", ") for n_ in notes if n_.startswith("applies to: ")), None)
+            fpv += [re.sub(r"^[^\w{(]+", "", x) for x in (ap or names_)]
+    if unhid:
+        hl.append("📈 BR no longer hidden: " + ", ".join(dict.fromkeys(unhid)))
+    if nv:
+        hl.append("🎯 Night vision enabled in FPV mode: " + ", ".join("{{w:%s}}" % x for x in dict.fromkeys(nv)))
+    if fpv:
+        hl.append(f"🛩️ FPV missile thermal camera added to {len(set(fpv))} aircraft: " + ", ".join(list(dict.fromkeys(fpv))[:8]))
+    drops: dict = {}                                         # submarine mines / torpedoes drop speed
+    for subj, notes in out.items():
+        for n_ in notes:
+            m_ = re.match(r"^dropSpeed: ([\d.]+) → ([\d.]+)", n_)
+            if subj.startswith("Weapon preset: ") and m_:
+                drops.setdefault(f"{m_.group(1)} → {m_.group(2)} m/s", []).extend(x.replace("Weapon preset: ", "") for x in subj.split(", "))
+    for chg_, presets in drops.items():
+        hl.append(f"🚢 Drop speed of mines / torpedoes {chg_} on {len(set(presets))} loadouts")
     # Ammunition / gun tweaks on vehicles (ground, naval)
     ammo: dict = {}
     for subj, notes in out.items():
@@ -3784,12 +3817,20 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     all_skins = skin_unlock_notes(files)
     if len(all_skins) >= 6:                                  # a skin pack for many vehicles: one line per price
         by_tail: dict = {}
+        fam: dict = {}                                       # same aircraft under several nations (us_f_35a, uk_f_35a…)
         for unit, skins in all_skins.items():
+            stem = unit.rsplit("_", 1)[0] if unit.count("_") >= 2 else unit
+            fam.setdefault(stem if re.search(r"\d", stem) else unit, []).append(unit)
+        merged = {}
+        for units_ in fam.values():
+            allsk = [x for u in units_ for x in all_skins[u]]
+            merged[units_[0]] = (allsk, len(units_))
+        for unit, (skins, nvar) in merged.items():
             costs = {c for _, c in skins if c is not None}
             c0 = next(iter(costs)) if len(costs) == 1 else None
             tail = ("" if c0 is None and costs else " — free" if c0 == 0 else " — not sold for GE" if c0 is not None and c0 < 0
                     else f" — {c0} GE each" if c0 else "")
-            by_tail.setdefault(tail, []).append(f"{ph(unit)} ×{len(skins)}")
+            by_tail.setdefault(tail, []).append(f"{ph(unit)} ×{len(skins)}" + (f" ({nvar} variants)" if nvar > 1 else ""))
         for tail, units in by_tail.items():
             hl.append(f"🎨 New camouflages for {len(units)} vehicle{'s' if len(units) > 1 else ''}: " + ", ".join(units) + tail)
         all_skins = {}
@@ -4021,6 +4062,9 @@ def _dedupe_names(line: str) -> str:
         return "; ".join(
             (lambda h, sep, b: h + sep + uniq(b))(*it.rpartition(": ")) if "vehicle art" in it or it.startswith("🖼️ New vehicle art") else it
             for it in line.split("; "))
+    if line.startswith(("📈 BR no longer hidden", "🎯 Night vision enabled")):
+        head, sep, names = line.partition(": ")
+        return head + sep + uniq(names)
     if line.startswith("🧰 New weapon"):
         head, sep, names = line.partition(": ")
         return head + sep + uniq(names)
