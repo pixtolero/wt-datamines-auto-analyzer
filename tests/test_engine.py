@@ -627,6 +627,12 @@ class AttachImagesOption(unittest.TestCase):
             (wt.post_discord_messages, wt.DISCORD_ATTACH_IMAGES, wt.DISCORD_HIGHLIGHTS_ONLY, wt.highlight_attachments) = orig
 
 
+class PreferencesMarkup(unittest.TestCase):
+    def test_category_rows_escape_ampersands(self):
+        src = (ROOT / "wt_datamine_gui.py").read_text(encoding="utf-8")
+        self.assertIn('Adw.SwitchRow(title=GLib.markup_escape_text(tr("cat_" + cat))', src)
+
+
 class MissionsAndFeatures(unittest.TestCase):
     def _hl(self, out, icon):
         return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]

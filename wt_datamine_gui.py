@@ -2442,7 +2442,7 @@ class Window(Adw.ApplicationWindow):
         cats = Adw.ExpanderRow(title=tr("prefs_cats"), subtitle=tr("prefs_cats_sub"))
         on = enabled_categories()
         for cat in NOTIFY_CAT_ORDER:
-            sw = Adw.SwitchRow(title=tr("cat_" + cat), active=on is None or cat in on)
+            sw = Adw.SwitchRow(title=GLib.markup_escape_text(tr("cat_" + cat)), active=on is None or cat in on)   # "&" would break the markup
             sw.connect("notify::active", self._on_category_toggled, cat)
             cats.add_row(sw)
         notif.add(cats)
