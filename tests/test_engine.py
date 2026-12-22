@@ -633,6 +633,33 @@ class PreferencesMarkup(unittest.TestCase):
         self.assertIn('Adw.SwitchRow(title=GLib.markup_escape_text(tr("cat_" + cat))', src)
 
 
+class Dump27(unittest.TestCase):
+    def test_sensor_count_player_slots_and_alarm(self):
+        names = [f"Sensor: s{i}" for i in range(29)]
+        out = {"29 sensors with the same change": ["range1: 100000 → 35000 (-65%)", "applies to: " + ", ".join(names)],
+               "Missions": ["eastern_europe_infcon: added 64 list entries: t1_player33 … t2_player64 (64)"],
+               "Entity templates: nuclear_escalation/common": ["added nuclear_sound_alarm_object: _use replicating"]}
+        hl = "\n".join(wt.build_highlights([], {}, {}, {}, [], {}, out))
+        self.assertIn("29 sensors (s0, s1, s2, +26): range1", hl)
+        self.assertIn("Eastern Europe Infcon: player slots raised to 64 per team", hl)
+        self.assertIn("Nuclear Escalation: nuclear alarm sound added", hl)
+
+
+class Dumps28To30(unittest.TestCase):
+    def test_launcher_popup_designation_and_profile_background(self):
+        out = {"MMPM": ["battlePositionSpeed: 8 → 50 (+525%)"],
+               "VN20 (TP)": [f"added spall_liner_0{i}_dm: {{}}" for i in range(4, 9)],
+               "Popups": ["new popup: Survey"],
+               "10 sensors with the same change": ["added setDesignationSourceType: {}", "applies to: " + ", ".join(f"Sensor: s{i}" for i in range(10))],
+               "New profile header texts": ["“Carrier-based Santa”"]}
+        hl = "\n".join(wt.build_highlights([], {}, {}, {}, [], {}, out))
+        self.assertIn("MMPM: max speed with the launcher unfolded 8 → 50 km/h", hl)
+        self.assertIn("VN20 (TP): 5 spall liners added", hl)
+        self.assertIn("📣 New popup: Survey", hl)
+        self.assertIn("designation source type set on 10 sensors", hl)
+        self.assertIn("🎨 New profile background: Carrier-based Santa", hl)
+
+
 class MissionsAndFeatures(unittest.TestCase):
     def _hl(self, out, icon):
         return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]

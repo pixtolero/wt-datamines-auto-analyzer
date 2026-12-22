@@ -79,7 +79,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.5.29"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.5.30"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -373,11 +373,11 @@ _MORE2_HL = {
 for _l, _d in _MORE2_HL.items():
     HL_TEXT[_l].update(_d)
 _MORE3_HL = {
-    "fr": {"BR no longer hidden: ": "BR n'est plus masqué : ", "Night vision enabled in FPV mode: ": "Vision nocturne activée en mode FPV : ", "FPV missile thermal camera added to ": "Caméra thermique FPV ajoutée à ", " aircraft: ": " avions : ", "Drop speed of mines / torpedoes ": "Vitesse de largage des mines / torpilles ", " variants)": " variantes)", "IR brightness multipliers ": "Multiplicateurs de luminosité IR ", " helicopters / aircraft": " hélicoptères / avions", "New camouflages for ": "Nouveaux camouflages pour ", " vehicle: ": " véhicule : ", " vehicles: ": " véhicules : "},
-    "it": {"BR no longer hidden: ": "BR non più nascosto: ", "Night vision enabled in FPV mode: ": "Visione notturna attivata in modalità FPV: ", "FPV missile thermal camera added to ": "Termocamera FPV aggiunta a ", " aircraft: ": " aerei: ", "Drop speed of mines / torpedoes ": "Velocità di rilascio di mine / siluri ", " variants)": " varianti)", "IR brightness multipliers ": "Moltiplicatori di luminosità IR ", " helicopters / aircraft": " elicotteri / aerei", "New camouflages for ": "Nuove mimetiche per ", " vehicle: ": " veicolo: ", " vehicles: ": " veicoli: "},
-    "es": {"BR no longer hidden: ": "BR ya no oculto: ", "Night vision enabled in FPV mode: ": "Visión nocturna activada en modo FPV: ", "FPV missile thermal camera added to ": "Cámara térmica FPV añadida a ", " aircraft: ": " aviones: ", "Drop speed of mines / torpedoes ": "Velocidad de lanzamiento de minas / torpedos ", " variants)": " variantes)", "IR brightness multipliers ": "Multiplicadores de brillo IR ", " helicopters / aircraft": " helicópteros / aviones", "New camouflages for ": "Nuevos camuflajes para ", " vehicle: ": " vehículo: ", " vehicles: ": " vehículos: "},
-    "de": {"BR no longer hidden: ": "BR nicht mehr versteckt: ", "Night vision enabled in FPV mode: ": "Nachtsicht im FPV-Modus aktiviert: ", "FPV missile thermal camera added to ": "FPV-Wärmebildkamera hinzugefügt für ", " aircraft: ": " Flugzeuge: ", "Drop speed of mines / torpedoes ": "Abwurfgeschwindigkeit von Minen / Torpedos ", " variants)": " Varianten)", "IR brightness multipliers ": "IR-Helligkeitsmultiplikatoren ", " helicopters / aircraft": " Hubschrauber / Flugzeuge", "New camouflages for ": "Neue Tarnungen für ", " vehicle: ": " Fahrzeug: ", " vehicles: ": " Fahrzeuge: "},
-    "ru": {"BR no longer hidden: ": "БР больше не скрыт: ", "Night vision enabled in FPV mode: ": "Ночное видение в режиме FPV включено: ", "FPV missile thermal camera added to ": "Тепловизор FPV добавлен для ", " aircraft: ": " самолётов: ", "Drop speed of mines / torpedoes ": "Скорость сброса мин / торпед ", " variants)": " вариантов)", "IR brightness multipliers ": "Множители ИК-яркости ", " helicopters / aircraft": " вертолётов / самолётов", "New camouflages for ": "Новые камуфляжи для ", " vehicle: ": " машины: ", " vehicles: ": " машин: "},
+    "fr": {"New profile background: ": "Nouveau fond de profil : ", "max speed with the launcher unfolded ": "vitesse max lanceur déployé ", " spall liners added": "pare-éclats ajoutés", "Radar designation source type set on ": "Type de source de désignation radar défini sur ", "New popup: ": "Nouvelle fenêtre : ", "New banner: ": "Nouvelle bannière : ", "mission reworked (": "mission retravaillée (", " changes)": "modifications)", "player slots raised to ": "Emplacements de joueurs portés à ", " per team": " par équipe", "Nuclear Escalation: nuclear alarm sound added": "Alarme nucléaire ajoutée (Nuclear Escalation)", "BR no longer hidden: ": "BR n'est plus masqué : ", "Night vision enabled in FPV mode: ": "Vision nocturne activée en mode FPV : ", "FPV missile thermal camera added to ": "Caméra thermique FPV ajoutée à ", " aircraft: ": " avions : ", "Drop speed of mines / torpedoes ": "Vitesse de largage des mines / torpilles ", " variants)": " variantes)", "IR brightness multipliers ": "Multiplicateurs de luminosité IR ", " helicopters / aircraft": " hélicoptères / avions", "New camouflages for ": "Nouveaux camouflages pour ", " vehicle: ": " véhicule : ", " vehicles: ": " véhicules : "},
+    "it": {"New profile background: ": "Nuovo sfondo del profilo: ", "max speed with the launcher unfolded ": "velocità max con lanciatore dispiegato ", " spall liners added": "rivestimenti anti-scheggia aggiunti", "Radar designation source type set on ": "Tipo di sorgente di designazione radar impostato su ", "New popup: ": "Nuovo popup: ", "New banner: ": "Nuovo banner: ", "mission reworked (": "missione rielaborata (", " changes)": "modifiche)", "player slots raised to ": "Slot giocatori portati a ", " per team": " per squadra", "Nuclear Escalation: nuclear alarm sound added": "Allarme nucleare aggiunto (Nuclear Escalation)", "BR no longer hidden: ": "BR non più nascosto: ", "Night vision enabled in FPV mode: ": "Visione notturna attivata in modalità FPV: ", "FPV missile thermal camera added to ": "Termocamera FPV aggiunta a ", " aircraft: ": " aerei: ", "Drop speed of mines / torpedoes ": "Velocità di rilascio di mine / siluri ", " variants)": " varianti)", "IR brightness multipliers ": "Moltiplicatori di luminosità IR ", " helicopters / aircraft": " elicotteri / aerei", "New camouflages for ": "Nuove mimetiche per ", " vehicle: ": " veicolo: ", " vehicles: ": " veicoli: "},
+    "es": {"New profile background: ": "Nuevo fondo de perfil: ", "max speed with the launcher unfolded ": "velocidad máx. con el lanzador desplegado ", " spall liners added": "revestimientos antiesquirlas añadidos", "Radar designation source type set on ": "Tipo de fuente de designación radar fijado en ", "New popup: ": "Nuevo popup: ", "New banner: ": "Nuevo banner: ", "mission reworked (": "misión reelaborada (", " changes)": "cambios)", "player slots raised to ": "Plazas de jugadores aumentadas a ", " per team": " por equipo", "Nuclear Escalation: nuclear alarm sound added": "Alarma nuclear añadida (Nuclear Escalation)", "BR no longer hidden: ": "BR ya no oculto: ", "Night vision enabled in FPV mode: ": "Visión nocturna activada en modo FPV: ", "FPV missile thermal camera added to ": "Cámara térmica FPV añadida a ", " aircraft: ": " aviones: ", "Drop speed of mines / torpedoes ": "Velocidad de lanzamiento de minas / torpedos ", " variants)": " variantes)", "IR brightness multipliers ": "Multiplicadores de brillo IR ", " helicopters / aircraft": " helicópteros / aviones", "New camouflages for ": "Nuevos camuflajes para ", " vehicle: ": " vehículo: ", " vehicles: ": " vehículos: "},
+    "de": {"New profile background: ": "Neuer Profilhintergrund: ", "max speed with the launcher unfolded ": "Höchstgeschwindigkeit mit ausgeklapptem Werfer ", " spall liners added": "Splitterschutz hinzugefügt", "Radar designation source type set on ": "Radar-Zielzuweisungsquelle gesetzt bei ", "New popup: ": "Neues Popup: ", "New banner: ": "Neues Banner: ", "mission reworked (": "Mission überarbeitet (", " changes)": "Änderungen)", "player slots raised to ": "Spielerplätze erhöht auf ", " per team": " pro Team", "Nuclear Escalation: nuclear alarm sound added": "Atomalarm hinzugefügt (Nuclear Escalation)", "BR no longer hidden: ": "BR nicht mehr versteckt: ", "Night vision enabled in FPV mode: ": "Nachtsicht im FPV-Modus aktiviert: ", "FPV missile thermal camera added to ": "FPV-Wärmebildkamera hinzugefügt für ", " aircraft: ": " Flugzeuge: ", "Drop speed of mines / torpedoes ": "Abwurfgeschwindigkeit von Minen / Torpedos ", " variants)": " Varianten)", "IR brightness multipliers ": "IR-Helligkeitsmultiplikatoren ", " helicopters / aircraft": " Hubschrauber / Flugzeuge", "New camouflages for ": "Neue Tarnungen für ", " vehicle: ": " Fahrzeug: ", " vehicles: ": " Fahrzeuge: "},
+    "ru": {"New profile background: ": "Новый фон профиля: ", "max speed with the launcher unfolded ": "макс. скорость с развёрнутой пусковой ", " spall liners added": "противоосколочные подкладки добавлены", "Radar designation source type set on ": "Источник целеуказания РЛС задан у ", "New popup: ": "Новое окно: ", "New banner: ": "Новый баннер: ", "mission reworked (": "миссия переработана (", " changes)": "изменений)", "player slots raised to ": "Слотов игроков увеличено до ", " per team": " на команду", "Nuclear Escalation: nuclear alarm sound added": "Добавлен ядерный сигнал тревоги (Nuclear Escalation)", "BR no longer hidden: ": "БР больше не скрыт: ", "Night vision enabled in FPV mode: ": "Ночное видение в режиме FPV включено: ", "FPV missile thermal camera added to ": "Тепловизор FPV добавлен для ", " aircraft: ": " самолётов: ", "Drop speed of mines / torpedoes ": "Скорость сброса мин / торпед ", " variants)": " вариантов)", "IR brightness multipliers ": "Множители ИК-яркости ", " helicopters / aircraft": " вертолётов / самолётов", "New camouflages for ": "Новые камуфляжи для ", " vehicle: ": " машины: ", " vehicles: ": " машин: "},
 }
 for _l, _d in _MORE3_HL.items():
     HL_TEXT[_l].update(_d)
@@ -3541,6 +3541,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
               for m in [re.match(r"^(\w+): submarine spawns removed \((\d+) spawn blocks\)", r)] if m]
     if sub_sp:
         hl.append("🎯 Submarine spawns removed from: " + ", ".join(k.replace("_", " ").title() for k, _ in sub_sp))
+    for r in (out.get("Missions") or []):
+        m_ = re.match(r"^(\w+): added (\d+) list entries: t1_player(\d+) … t2_player(\d+)", r)
+        if m_:
+            hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: player slots raised to {m_.group(4)} per team")
+    if any(n_.startswith("added nuclear_sound_alarm") for k_, v_ in out.items() if k_.startswith("Entity templates: nuclear") for n_ in v_):
+        hl.append("🎯 Nuclear Escalation: nuclear alarm sound added")
     airf = [m.group(1) for r in (out.get("Missions") or []) for m in [re.match(r"^(\w+): .*— airfields$", r)] if m]
     if len(airf) >= 5:
         hl.append(f"🎯 Airfield settings edited on {len(airf)} maps")
@@ -3657,7 +3663,10 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     chg: dict = {}                                           # sensors whose parameters changed, same change grouped
     for subj, notes in out.items():
         names = [x.replace("Sensor: ", "") for x in subj.split(", ") if x.startswith("Sensor: ")]
-        if not names or len(names) > 12:
+        if re.match(r"^\d+ sensors", subj):                      # "29 sensors with the same change": the list is in a note
+            names = [x.replace("Sensor: ", "") for n_ in notes if n_.startswith("applies to: ")
+                     for x in n_.split(": ", 1)[1].split(", ")]
+        if not names or (len(names) > 12 and not re.match(r"^\d+ sensors", subj)):
             continue
         for n_ in notes:
             if re.match(r"^(elevation\w*|azimuth\w*|range\w*|matchSector|limits?\w*|\w*Range)\b", n_) and "→" in n_ \
@@ -3665,7 +3674,8 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                 chg.setdefault(n_[:70], []).extend(names)
     if chg:
         hl.append("📡 Sensors changed: " + "; ".join(
-            f"{', '.join(list(dict.fromkeys(v))[:4])}: {k}" for k, v in list(chg.items())[:6]))
+            (f"{len(set(v))} sensors ({', '.join(list(dict.fromkeys(v))[:3])}, +{len(set(v)) - 3})" if len(set(v)) > 5
+             else ", ".join(list(dict.fromkeys(v))[:4])) + f": {k}" for k, v in list(chg.items())[:6]))
     if sens_n or band_n:
         bits = []
         if sens_n:
@@ -3734,6 +3744,38 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         hl.append("🎯 Night vision enabled in FPV mode: " + ", ".join("{{w:%s}}" % x for x in dict.fromkeys(nv)))
     if fpv:
         hl.append(f"🛩️ FPV missile thermal camera added to {len(set(fpv))} aircraft: " + ", ".join(list(dict.fromkeys(fpv))[:8]))
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Entity", "Game", "Level", "Template", "Missions")) or subj.startswith("__"):
+            continue
+        for n_ in notes:
+            m_ = re.match(r"^battlePositionSpeed: ([\d.]+) → ([\d.]+)", n_)
+            if m_:
+                hl.append(f"🚀 {subj.strip('▄◄► ')}: max speed with the launcher unfolded {m_.group(1)} → {m_.group(2)} km/h")
+        liners = [n_ for n_ in notes if re.match(r"^added spall_liner_\d+_dm", n_)]
+        if len(liners) >= 3:
+            hl.append(f"🛡️ {subj.strip('▄◄► ')}: {len(liners)} spall liners added")
+    n_des = 0
+    for subj, notes in out.items():
+        if any(re.match(r"^added (\d+ blocks )?setDesignationSourceType", n_) for n_ in notes):
+            ap = next((n_.split(": ", 1)[1].split(", ") for n_ in notes if n_.startswith("applies to: ")), None)
+            n_des += len(ap) if ap else len([x for x in subj.split(", ") if x.startswith("Sensor: ")]) or 1
+    if n_des >= 3:
+        hl.append(f"📡 Radar designation source type set on {n_des} sensors")
+    if out.get("New profile header texts"):
+        hl.append("🎨 New profile background: " + ", ".join(x.strip('"“” ') for x in out["New profile header texts"][:4]))
+    for nm_ in out.get("Popups", []):
+        if nm_.startswith("new popup: "):
+            hl.append("📣 New popup: " + nm_[len("new popup: "):])
+    if out.get("Promo banners"):
+        hl.append("📣 New banner: " + "; ".join(out["Promo banners"][:3]))
+    by_map: dict = {}
+    for r_ in out.get("Missions", []):
+        m_ = re.match(r"^(\w+): ", r_)
+        if m_:
+            by_map[m_.group(1)] = by_map.get(m_.group(1), 0) + 1
+    for mp_, cnt_ in by_map.items():
+        if cnt_ >= 20:
+            hl.append(f"🎯 {mp_.replace('_', ' ').title()}: mission reworked ({cnt_} changes)")
     drops: dict = {}                                         # submarine mines / torpedoes drop speed
     for subj, notes in out.items():
         for n_ in notes:
@@ -3747,7 +3789,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     for subj, notes in out.items():
         if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
             continue
-        keep = [n for n in notes if re.match(r"^(bullets|reloadTime|shotFreq|recoilMultiplier|bulletsCluster)\b", n)][:3]
+        keep = [n for n in notes if re.match(r"^(bullets|reloadTime|reloadTimeMult|shotFreq|recoilMultiplier|bulletsCluster)\b", n)][:3]
         if keep:
             ammo.setdefault("; ".join(keep), []).append(subj)
     if ammo:
@@ -3757,7 +3799,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     for k, notes in out.items():
         m = re.match(r"^new (.+?) texts?$", k)
         if m and m.group(1) not in ("decal", "title", "medal"):
-            items = [n.split("\n")[0].strip().strip('"') for n in notes if n.startswith('"') and len(n.split("\n")[0]) < 60]
+            items = [n.split("\n")[0].strip().strip('"“”') for n in notes if n.startswith(('"', "“")) and len(n.split("\n")[0]) < 60]
             if items:
                 head = ", ".join(items[:6]) + (f" (+{len(items) - 6})" if len(items) > 6 else "")
                 txt_bits.append(f"{m.group(1)}: {head}")
