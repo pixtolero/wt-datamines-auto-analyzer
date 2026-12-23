@@ -660,6 +660,15 @@ class Dumps28To30(unittest.TestCase):
         self.assertIn("🎨 New profile background: Carrier-based Santa", hl)
 
 
+class Dumps32And33(unittest.TestCase):
+    def test_camo_type_and_new_title(self):
+        out = {"Game parameters (skinslocations.blkx)": ["added germ_hummel/default: camoType desert", "added cn_vn_20/digital: camoType desert"],
+               "Event unlocks": ["new title: title_aerosledger"], "new regional_titles text": ['"Aerosledger"']}
+        hl = "\n".join(wt.build_highlights([], {}, {}, {}, [], {}, out))
+        self.assertIn("🎨 Camouflage type set to desert: {{germ_hummel}} (default), {{cn_vn_20}} (digital)", hl)
+        self.assertIn("🏷️ New title: Aerosledger", hl)
+
+
 class MissionsAndFeatures(unittest.TestCase):
     def _hl(self, out, icon):
         return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]

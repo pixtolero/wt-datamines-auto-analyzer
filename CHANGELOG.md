@@ -2,6 +2,11 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.31] - 2026-12-23
+
+### Changed
+- Dumps 2.63.0.32 / .33: `🎨` skins whose camouflage type changed (Hummel, VN20 → desert) and `🏷️` new event titles (Aerosledger).
+
 ## [1.5.30] - 2026-12-22
 
 ### Changed
