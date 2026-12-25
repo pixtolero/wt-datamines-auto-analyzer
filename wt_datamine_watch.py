@@ -3583,6 +3583,30 @@ def _hl_missions(out: dict) -> list:
     return hl
 
 
+def _hl_weapons_rebalanced(out: dict) -> list:
+    """Weapons whose behaviour changed, grouped by identical change."""
+    hl: list = []
+    wkey = re.compile(r"^(lockMode|rangeBand\d|rangeMax|rangeMin|launchAngleMax|timeToGain\d|timeTableCorrection|"
+                      r"time|timeFire|speed|mass|maxDistance|reloadTime|bulletCount|dragCx|endSpeed|minDist|recoilMultiplier|shotFreq|gateWidth)\b")
+    wgroups: dict = {}
+    for subj, notes in out.items():
+        if not subj.startswith("Weapon: "):
+            continue
+        keep = [n for n in notes if wkey.match(n.split(" ", 1)[0].rstrip(":")) or wkey.match(n.split(" ", 2)[1] if n.startswith("added ") else "")]
+        keep += [f"reworked ({m.group(1)} lines)" for n in notes for m in [re.match(r"^large change: (\+\d+/−\d+) lines", n)] if m]
+        keep = [n for n in keep if not n.startswith(("added backGroundFactor",))]
+        tab = [n for n in keep if re.match(r"^(added )?(rangeMin|rangeMax|timeMax)\b", n) and re.search(r"\[[^\]]*,[^\]]*,[^\]]*,", n)]
+        if len(tab) >= 2:                                    # arrays of numbers say nothing: one word instead
+            keep = [n for n in keep if n not in tab] + ["range tables reworked"]
+        keep = keep[:4]
+        if keep:
+            wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
+    if wgroups:
+        items = [f"{_hl_wnames(names)}: {changes}" for changes, names in wgroups.items()]
+        hl.append("🚀 Weapons rebalanced: " + "; ".join(items[:12]))
+    return hl
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
                      sound_lines: list | None = None, new_names: set | None = None) -> list:
@@ -3979,25 +4003,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     if txt_bits:
         hl.append("📝 New texts: " + "; ".join(txt_bits))
     # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
-    wkey = re.compile(r"^(lockMode|rangeBand\d|rangeMax|rangeMin|launchAngleMax|timeToGain\d|timeTableCorrection|"
-                      r"time|timeFire|speed|mass|maxDistance|reloadTime|bulletCount|dragCx|endSpeed|minDist|recoilMultiplier|shotFreq|gateWidth)\b")
-    wgroups: dict = {}
-    for subj, notes in out.items():
-        if not subj.startswith("Weapon: "):
-            continue
-        keep = [n for n in notes if wkey.match(n.split(" ", 1)[0].rstrip(":")) or wkey.match(n.split(" ", 2)[1] if n.startswith("added ") else "")]
-        keep += [f"reworked ({m.group(1)} lines)" for n in notes for m in [re.match(r"^large change: (\+\d+/−\d+) lines", n)] if m]
-        keep = [n for n in keep if not n.startswith(("added backGroundFactor",))]
-        tab = [n for n in keep if re.match(r"^(added )?(rangeMin|rangeMax|timeMax)\b", n) and re.search(r"\[[^\]]*,[^\]]*,[^\]]*,", n)]
-        if len(tab) >= 2:                                    # arrays of numbers say nothing: one word instead
-            keep = [n for n in keep if n not in tab] + ["range tables reworked"]
-        keep = keep[:4]
-        if keep:
-            wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
-    if wgroups:
-        _wnames = _hl_wnames
-        items = [f"{_wnames(names)}: {changes}" for changes, names in wgroups.items()]
-        hl.append("🚀 Weapons rebalanced: " + "; ".join(items[:12]))
+    hl.extend(_hl_weapons_rebalanced(out))
     # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
     mod_groups: dict = {}
     for subj, notes in out.items():
