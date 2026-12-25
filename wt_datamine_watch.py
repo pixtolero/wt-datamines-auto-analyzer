@@ -3498,6 +3498,41 @@ def _hl_sensors_techtree(out: dict) -> list:
     return hl
 
 
+def _hl_loadouts(out: dict) -> list:
+    """Loadout changes and new/removed loadouts/weapons highlights from the detail notes."""
+    hl: list = []
+    lo: dict = {}
+    for subj, notes in out.items():
+        for n in notes:
+            if n.startswith("loadout changes — "):
+                segs = [x for x in n[len("loadout changes — "):].split("; ") if x.startswith("loadout")]
+                m = re.match(r"^loadouts?: (.*?)(?: \(\+(\d+)\))?$", segs[0]) if segs else None
+                cnt = len(m.group(1).split(", ")) + int(m.group(2) or 0) if m else 0
+                key = f"{cnt} loadout{'s' if cnt != 1 else ''} changed" if cnt else "weapons / pylons changed"
+                lo.setdefault(key, []).extend(x.strip("▄◄ ") for x in subj.split(", "))
+    if lo:
+        items = [f"{', '.join(list(dict.fromkeys(v))[:6])}: {k}" for k, v in list(lo.items())[:6]]
+        hl.append("🧰 Loadout changes: " + "; ".join(items) + (f" (+{len(lo) - 6} more)" if len(lo) > 6 else ""))
+    # New / removed loadouts (weapon presets) and new weapons
+    for pre, label in (("Weapon preset: ", "loadout"), ("Weapon: ", "weapon")):
+        for verb, mark in (("added file", "New"), ("removed file", "Removed")):
+            ids = []
+            for subj, notes in out.items():
+                if subj.startswith(pre) and any(n.startswith(verb) for n in notes):
+                    ids += [re.sub(r"^" + pre, "", x.strip()) for x in subj.split(", ")]
+            if ids:
+                ids = [i for i in dict.fromkeys(ids) if "adapter" not in i]
+                irm = [i for i in ids if i.startswith("ir_reduce_multipliers")]
+                if irm and label == "weapon":
+                    hl.append(f"🛩️ IR brightness multipliers {'added' if mark == 'New' else 'removed'} for {len(irm)} helicopters / aircraft")
+                    ids = [i for i in ids if i not in irm]
+                if not ids:
+                    continue
+                shown = ", ".join(("{{w:%s}}" % i) if label == "weapon" else i for i in ids[:10])
+                hl.append(f"🧰 {mark} {label}{'s' if len(ids) > 1 else ''}: {shown}" + (f" (+{len(ids) - 10})" if len(ids) > 10 else ""))
+    return hl
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
                      sound_lines: list | None = None, new_names: set | None = None) -> list:
@@ -3811,35 +3846,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     # Sensors: new entries in the detection lists, newly enabled bands
     hl.extend(_hl_sensors_techtree(out))
     # Loadout changes per vehicle, vehicles with the same change grouped
-    lo: dict = {}
-    for subj, notes in out.items():
-        for n in notes:
-            if n.startswith("loadout changes — "):
-                segs = [x for x in n[len("loadout changes — "):].split("; ") if x.startswith("loadout")]
-                m = re.match(r"^loadouts?: (.*?)(?: \(\+(\d+)\))?$", segs[0]) if segs else None
-                cnt = len(m.group(1).split(", ")) + int(m.group(2) or 0) if m else 0
-                key = f"{cnt} loadout{'s' if cnt != 1 else ''} changed" if cnt else "weapons / pylons changed"
-                lo.setdefault(key, []).extend(x.strip("▄◄ ") for x in subj.split(", "))
-    if lo:
-        items = [f"{', '.join(list(dict.fromkeys(v))[:6])}: {k}" for k, v in list(lo.items())[:6]]
-        hl.append("🧰 Loadout changes: " + "; ".join(items) + (f" (+{len(lo) - 6} more)" if len(lo) > 6 else ""))
-    # New / removed loadouts (weapon presets) and new weapons
-    for pre, label in (("Weapon preset: ", "loadout"), ("Weapon: ", "weapon")):
-        for verb, mark in (("added file", "New"), ("removed file", "Removed")):
-            ids = []
-            for subj, notes in out.items():
-                if subj.startswith(pre) and any(n.startswith(verb) for n in notes):
-                    ids += [re.sub(r"^" + pre, "", x.strip()) for x in subj.split(", ")]
-            if ids:
-                ids = [i for i in dict.fromkeys(ids) if "adapter" not in i]
-                irm = [i for i in ids if i.startswith("ir_reduce_multipliers")]
-                if irm and label == "weapon":
-                    hl.append(f"🛩️ IR brightness multipliers {'added' if mark == 'New' else 'removed'} for {len(irm)} helicopters / aircraft")
-                    ids = [i for i in ids if i not in irm]
-                if not ids:
-                    continue
-                shown = ", ".join(("{{w:%s}}" % i) if label == "weapon" else i for i in ids[:10])
-                hl.append(f"🧰 {mark} {label}{'s' if len(ids) > 1 else ''}: {shown}" + (f" (+{len(ids) - 10})" if len(ids) > 10 else ""))
+    hl.extend(_hl_loadouts(out))
     unhid, nv, fpv = [], [], []
     for subj, notes in out.items():
         if subj.startswith("__"):
