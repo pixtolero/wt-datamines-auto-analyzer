@@ -3533,6 +3533,56 @@ def _hl_loadouts(out: dict) -> list:
     return hl
 
 
+def _hl_missions(out: dict) -> list:
+    """Mission-related highlights from the detail notes."""
+    hl: list = []
+    mis: dict = {}
+    for n_ in out.get("Missions", []):
+        name, sep, rest = n_.partition(": ")
+        if sep:
+            mis.setdefault(name, []).append(rest)
+    peri = [k for k, v in mis.items() for r in v if '"spawnAtPeriscopeDepth": true' in r and r.startswith("+")]
+    peri = [x for k in peri for x in k.split(", ")]
+    if peri:
+        hl.append("🎯 Submarines spawn at periscope depth: " + ", ".join(
+            re.sub(r"_(battle|nbttl|nconq)$", "", x).replace("_", " ").title() for x in dict.fromkeys(peri)))
+    sub_sw = [x for k, v in mis.items() for r in v if '- "is_subs_play"' in r for x in k.split(", ")]
+    sub_sw += [k for k, v in mis.items() if any(r.startswith("removed switch is_subs_play") for r in v)]
+    if sub_sw:
+        hl.append("🎯 Submarine switch (is_subs_play) removed from the missions: " + ", ".join(
+            re.sub(r"_n2m$", "", x).replace("_", " ").title() for x in dict.fromkeys(sub_sw)))
+    for k, v in mis.items():
+        rem = [r for r in v if r.startswith("removed target")]
+        oth = [r for r in v if r.startswith("added ") and "→" not in r][:3]
+        if len(rem) >= 2 or (rem and oth):
+            hl.append(f"🎯 {k.replace('_', ' ').title()}: {len(rem)} targets removed" + (f"; {'; '.join(oth)}" if oth else ""))
+    areas: dict = {}                                         # capture / spawn areas renamed (and moved) in a mission
+    for k, v in mis.items():
+        kinds = [re.sub(r"^area_|\d+$", "", m.group(1)).strip("_").replace("_", " ") for r in v
+                 for m in [re.match(r"^\{\{(area_\w+)\}\} → \{\{(area_\w+)\}\}$", r)] if m]
+        if len(kinds) >= 3:
+            a = areas.setdefault(k.replace("_mirror", ""), [0, set()])
+            a[0] = max(a[0], len(kinds))
+            a[1].update(kinds)
+    for k, (n_a, kinds) in areas.items():
+        title = re.sub(r"^air_", "", k).replace("_", " ").title().replace(" Tdm", " TDM")
+        hl.append(f"🎯 Mission areas: {title}: {n_a} areas renamed / repositioned ({', '.join(sorted(kinds))})")
+    sub_sp = [(m.group(1), m.group(2)) for r in (out.get("Missions") or [])
+              for m in [re.match(r"^(\w+): submarine spawns removed \((\d+) spawn blocks\)", r)] if m]
+    if sub_sp:
+        hl.append("🎯 Submarine spawns removed from: " + ", ".join(k.replace("_", " ").title() for k, _ in sub_sp))
+    for r in (out.get("Missions") or []):
+        m_ = re.match(r"^(\w+): added (\d+) list entries: t1_player(\d+) … t2_player(\d+)", r)
+        if m_:
+            hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: player slots raised to {m_.group(4)} per team")
+    if any(n_.startswith("added nuclear_sound_alarm") for k_, v_ in out.items() if k_.startswith("Entity templates: nuclear") for n_ in v_):
+        hl.append("🎯 Nuclear Escalation: nuclear alarm sound added")
+    airf = [m.group(1) for r in (out.get("Missions") or []) for m in [re.match(r"^(\w+): .*— airfields$", r)] if m]
+    if len(airf) >= 5:
+        hl.append(f"🎯 Airfield settings edited on {len(airf)} maps")
+    return hl
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
                      sound_lines: list | None = None, new_names: set | None = None) -> list:
@@ -3702,50 +3752,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         top = "; ".join(f"{sj}: {lab} {a} → {b} ({pc:+.0f}%)" for _, sj, lab, a, b, pc in sorted(big, reverse=True)[:3])
         hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]) + (f" — biggest: {top}" if top else ""))
     # Missions: group the readable changes per mission
-    mis: dict = {}
-    for n_ in out.get("Missions", []):
-        name, sep, rest = n_.partition(": ")
-        if sep:
-            mis.setdefault(name, []).append(rest)
-    peri = [k for k, v in mis.items() for r in v if '"spawnAtPeriscopeDepth": true' in r and r.startswith("+")]
-    peri = [x for k in peri for x in k.split(", ")]
-    if peri:
-        hl.append("🎯 Submarines spawn at periscope depth: " + ", ".join(
-            re.sub(r"_(battle|nbttl|nconq)$", "", x).replace("_", " ").title() for x in dict.fromkeys(peri)))
-    sub_sw = [x for k, v in mis.items() for r in v if '- "is_subs_play"' in r for x in k.split(", ")]
-    sub_sw += [k for k, v in mis.items() if any(r.startswith("removed switch is_subs_play") for r in v)]
-    if sub_sw:
-        hl.append("🎯 Submarine switch (is_subs_play) removed from the missions: " + ", ".join(
-            re.sub(r"_n2m$", "", x).replace("_", " ").title() for x in dict.fromkeys(sub_sw)))
-    for k, v in mis.items():
-        rem = [r for r in v if r.startswith("removed target")]
-        oth = [r for r in v if r.startswith("added ") and "→" not in r][:3]
-        if len(rem) >= 2 or (rem and oth):
-            hl.append(f"🎯 {k.replace('_', ' ').title()}: {len(rem)} targets removed" + (f"; {'; '.join(oth)}" if oth else ""))
-    areas: dict = {}                                         # capture / spawn areas renamed (and moved) in a mission
-    for k, v in mis.items():
-        kinds = [re.sub(r"^area_|\d+$", "", m.group(1)).strip("_").replace("_", " ") for r in v
-                 for m in [re.match(r"^\{\{(area_\w+)\}\} → \{\{(area_\w+)\}\}$", r)] if m]
-        if len(kinds) >= 3:
-            a = areas.setdefault(k.replace("_mirror", ""), [0, set()])
-            a[0] = max(a[0], len(kinds))
-            a[1].update(kinds)
-    for k, (n_a, kinds) in areas.items():
-        title = re.sub(r"^air_", "", k).replace("_", " ").title().replace(" Tdm", " TDM")
-        hl.append(f"🎯 Mission areas: {title}: {n_a} areas renamed / repositioned ({', '.join(sorted(kinds))})")
-    sub_sp = [(m.group(1), m.group(2)) for r in (out.get("Missions") or [])
-              for m in [re.match(r"^(\w+): submarine spawns removed \((\d+) spawn blocks\)", r)] if m]
-    if sub_sp:
-        hl.append("🎯 Submarine spawns removed from: " + ", ".join(k.replace("_", " ").title() for k, _ in sub_sp))
-    for r in (out.get("Missions") or []):
-        m_ = re.match(r"^(\w+): added (\d+) list entries: t1_player(\d+) … t2_player(\d+)", r)
-        if m_:
-            hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: player slots raised to {m_.group(4)} per team")
-    if any(n_.startswith("added nuclear_sound_alarm") for k_, v_ in out.items() if k_.startswith("Entity templates: nuclear") for n_ in v_):
-        hl.append("🎯 Nuclear Escalation: nuclear alarm sound added")
-    airf = [m.group(1) for r in (out.get("Missions") or []) for m in [re.match(r"^(\w+): .*— airfields$", r)] if m]
-    if len(airf) >= 5:
-        hl.append(f"🎯 Airfield settings edited on {len(airf)} maps")
+    hl.extend(_hl_missions(out))
     # Aircraft features (arrestor hook, chutes, bay doors…) from the flight / damage model flags
     feat: dict = {}
     for subj, notes in out.items():
