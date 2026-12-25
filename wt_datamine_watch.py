@@ -71,6 +71,7 @@ import tempfile
 import threading
 import time
 from datetime import datetime, timezone
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import requests
@@ -3367,6 +3368,136 @@ def skin_unlock_notes(files: list) -> dict:
     return {k: [(a, b) for a, b in v] for k, v in out.items()}
 
 
+def _hl_vehicle_systems(out: dict, veh_skip: tuple) -> list:
+    """Gearbox ratios, GNSS launching, visual detection and chaff highlights from the detail notes."""
+    hl: list = []
+    # Gearbox ratios: the top speed follows them (a lower forward ratio = faster, a lower reverse ratio = slower)
+    gears: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(veh_skip) or subj.startswith("__"):
+            continue
+        for n_ in notes:
+            m_ = re.match(r"^ratio: \[([-\d.,\s]+)\] → \[([-\d.,\s]+)\]$", n_)
+            if not m_:
+                continue
+            try:
+                a_ = [float(x) for x in m_.group(1).split(",")]
+                b_ = [float(x) for x in m_.group(2).split(",")]
+            except ValueError:
+                continue
+            if len(a_) >= 3 and len(b_) >= 3 and a_[0] < 0 and b_[0] < 0 and a_[1] == 0 == b_[1] and a_[-1] > 0 and b_[-1] > 0:
+                fwd = (a_[-1] / b_[-1] - 1) * 100
+                rev = (a_[0] / b_[0] - 1) * 100
+                if abs(fwd) >= 0.5 or abs(rev) >= 0.5:
+                    gears.setdefault(f"forward ≈ {fwd:+.1f}%, reverse ≈ {rev:+.1f}%", []).extend(
+                        x.strip("▄◄ ") for x in subj.split(", "))
+            break
+    if gears:
+        hl.append("🚙 Max speed changed (gear ratios): " + "; ".join(
+            f"{', '.join(list(dict.fromkeys(v))[:6])} — {k}" for k, v in gears.items()))
+    # GNSS launching switched off / on for missiles
+    gnss: dict = {"disabled": [], "enabled": []}
+    for subj, notes in out.items():
+        if not subj.startswith("Weapon: "):
+            continue
+        for n_ in notes:
+            m_ = re.match(r"^(?:added gnss: (true|false)|gnss: (?:true|false) → (true|false))\b", n_)
+            if m_:
+                val_ = m_.group(1) or m_.group(2)
+                gnss["enabled" if val_ == "true" else "disabled"].extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
+    for what_, names_ in gnss.items():
+        if names_:
+            hl.append(f"🛰️ GNSS launching {what_}: {_hl_wnames(names_)}")
+    # Visual detection (how far targets are seen): base range, range per metre of size, below-horizon multiplier
+    vis, below = [], {"old": [], "new": []}
+    for n_ in out.get("Game parameters (gameparams.blkx)", []):
+        m_ = re.match(r"^visualDetectDistanceFor0mBboxDiagTarget: ([\d.]+) → ([\d.]+)(?: \(([^)]+)\))?", n_)
+        if m_:
+            vis.append(f"base range for a 0 m target {m_.group(1)} → {m_.group(2)} m" + (f" ({m_.group(3)})" if m_.group(3) else ""))
+        m_ = re.match(r"^visualDetectDistanceCoefficientFor1mBboxDiagTarget: ([\d.]+) → ([\d.]+)(?: \(([^)]+)\))?", n_)
+        if m_:
+            vis.append(f"range per metre of target size {m_.group(1)} → {m_.group(2)} m" + (f" ({m_.group(3)})" if m_.group(3) else ""))
+        m_ = re.match(r"^belowHorizonDetectionMultiplier: \[[^,\]]+, ([\d.]+)\] → \[[^,\]]+, ([\d.]+)\]", n_)
+        if m_:
+            below["old"].append(m_.group(1))
+            below["new"].append(m_.group(2))
+    if below["old"]:
+        olds_, news_ = list(dict.fromkeys(below["old"])), list(dict.fromkeys(below["new"]))
+        vis.append(f"below-horizon multiplier {' / '.join(olds_)} → {' / '.join(news_)}")
+    if vis:
+        hl.append("👁️ Visual detection changed: " + ", ".join(vis))
+    # Chaff added to / removed from the countermeasure launchers of a vehicle
+    chaff: dict = {"added": [], "removed": []}
+    for subj, notes in out.items():
+        if subj.startswith(veh_skip) or subj.startswith("__"):
+            continue
+        for n_ in notes:
+            m_ = re.match(r"^blk: \S*countermeasure\S*?(_with_chaff)?\.blk → \S*countermeasure\S*?(_with_chaff)?\.blk$", n_)
+            if m_ and bool(m_.group(1)) != bool(m_.group(2)):
+                chaff["added" if m_.group(2) else "removed"].extend(x.strip("▄◄ ") for x in subj.split(", "))
+    for what_, names_ in chaff.items():
+        if names_:
+            hl.append(f"🛡️ Chaff {'added to' if what_ == 'added' else 'removed from'} the countermeasure launchers of "
+                      + ", ".join(list(dict.fromkeys(names_))[:8]))
+    return hl
+
+
+def _hl_sensors_techtree(out: dict) -> list:
+    """Sensor changes and tech tree highlights from the detail notes."""
+    hl: list = []
+    sens_n, sens_ids, band_n = 0, [], 0
+    for subj, notes in out.items():
+        names = [x for x in subj.split(", ") if x.startswith("Sensor: ")]
+        mc = re.match(r"^(\d+) sensors with the same change", subj)
+        if not (names or mc):
+            continue
+        n_s = len(names) or int(mc.group(1))
+        lists = [n_ for n_ in notes if re.match(r"^added \d+ list entr(y|ies): ", n_)]
+        if lists:
+            sens_n += n_s
+            for n_ in lists:
+                sens_ids += [x for x in n_.split(": ", 1)[1].split("; ") if x not in sens_ids]
+        if any(re.match(r"^added band\d+: true", n_) for n_ in notes):
+            band_n += n_s
+    chg: dict = {}                                           # sensors whose parameters changed, same change grouped
+    for subj, notes in out.items():
+        names = [x.replace("Sensor: ", "") for x in subj.split(", ") if x.startswith("Sensor: ")]
+        if re.match(r"^\d+ sensors", subj):                      # "29 sensors with the same change": the list is in a note
+            names = [x.replace("Sensor: ", "") for n_ in notes if n_.startswith("applies to: ")
+                     for x in n_.split(": ", 1)[1].split(", ")]
+        if not names or (len(names) > 12 and not re.match(r"^\d+ sensors", subj)):
+            continue
+        for n_ in notes:
+            if re.match(r"^(elevation\w*|azimuth\w*|range\w*|matchSector|limits?\w*|\w*Range)\b", n_) and "→" in n_ \
+                    and not n_.startswith("added "):
+                chg.setdefault(n_[:70], []).extend(names)
+    if chg:
+        hl.append("📡 Sensors changed: " + "; ".join(
+            (f"{len(set(v))} sensors ({', '.join(list(dict.fromkeys(v))[:3])}, +{len(set(v)) - 3})" if len(set(v)) > 5
+             else ", ".join(list(dict.fromkeys(v))[:4])) + f": {k}" for k, v in list(chg.items())[:6]))
+    if sens_n or band_n:
+        bits = []
+        if sens_n:
+            bits.append(f"{sens_n} sensors list {', '.join(dict.fromkeys(sens_ids[:4]))} in their detection lists")
+        if band_n:
+            bits.append(f"a band enabled on {band_n} sensors")
+        hl.append("📡 Sensors: " + "; ".join(bits))
+    reqs = out.get("Tech tree requirements", [])
+    if reqs:
+        shown = "; ".join(reqs[:10]) + (f" (+{len(reqs) - 10})" if len(reqs) > 10 else "")
+        hl.append("🌳 Tech tree requirements (vehicles to buy before the next tier unlocks): " + shown)
+    # Tech tree: tier moves ("rank: 3 → 5"), same move grouped
+    tiers: dict = {}
+    for subj, notes in out.items():
+        for n in notes:
+            m = re.match(r"^rank: (\d+) → (\d+)$", n)
+            if m:
+                tiers.setdefault((int(m.group(1)), int(m.group(2))), []).append(subj)
+    for (a, b), subs in tiers.items():
+        hl.append(f"🌳 Tech tree: {', '.join(dict.fromkeys(subs))}: tier {ROMAN.get(a, a)} → {ROMAN.get(b, b)}")
+    return hl
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
                      sound_lines: list | None = None, new_names: set | None = None) -> list:
@@ -3396,16 +3527,16 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         rel = _added_block_attrs(tags, ent, ("releaseDate",)).get("releaseDate")
         if rel:
             bits.append("release " + rel[:10])
-        new_lines.append(((" — " + " · ".join(bits) if bits else "") + "\0" + ent[:8], ph(ent) + (f" [{cc}]" if cc else "")))
+        tail = " — " + " · ".join(bits) if bits else ""
+        new_lines.append((tail, ent[:8], ph(ent) + (f" [{cc}]" if cc else "")))
     by_bits: dict = {}                                       # same facts and same id family (f_16c_block_50_*): one line
-    for tail_, who_ in new_lines:
-        by_bits.setdefault(tail_, []).append(who_)
-    by_bits = {k.split("\0")[0] + "\0" * i: v for i, (k, v) in enumerate(by_bits.items())}
-    for tail_, who in by_bits.items():                       # several variants with the same facts share one line
+    for tail_, fam_, who_ in new_lines:
+        by_bits.setdefault((tail_, fam_), []).append(who_)
+    for (tail_, _fam_), who in by_bits.items():              # several variants with the same facts share one line
         if len(who) >= 3:
-            hl.append("🆕 " + ", ".join(who) + tail_.rstrip("\0"))
+            hl.append("🆕 " + ", ".join(who) + tail_)
         else:
-            hl.extend("🆕 " + w_ + tail_.rstrip("\0") for w_ in who)
+            hl.extend("🆕 " + w_ + tail_ for w_ in who)
     for ent, (cc, facts) in inf_new.items():
         tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
         hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
@@ -3676,125 +3807,9 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         hl.append("🛡️ Active protection added: " + "; ".join(f"{', '.join(dict.fromkeys(v))} ({k})" for k, v in aps.items()))
     if nav:
         hl.append("🚢 Naval features: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in nav.items()))
-    # Gearbox ratios: the top speed follows them (a lower forward ratio = faster, a lower reverse ratio = slower)
-    gears: dict = {}
-    for subj, notes in out.items():
-        if subj.startswith(veh_skip) or subj.startswith("__"):
-            continue
-        for n_ in notes:
-            m_ = re.match(r"^ratio: \[([-\d.,\s]+)\] → \[([-\d.,\s]+)\]$", n_)
-            if not m_:
-                continue
-            try:
-                a_ = [float(x) for x in m_.group(1).split(",")]
-                b_ = [float(x) for x in m_.group(2).split(",")]
-            except ValueError:
-                continue
-            if len(a_) >= 3 and len(b_) >= 3 and a_[0] < 0 and b_[0] < 0 and a_[1] == 0 == b_[1] and a_[-1] > 0 and b_[-1] > 0:
-                fwd = (a_[-1] / b_[-1] - 1) * 100
-                rev = (a_[0] / b_[0] - 1) * 100
-                if abs(fwd) >= 0.5 or abs(rev) >= 0.5:
-                    gears.setdefault(f"forward ≈ {fwd:+.1f}%, reverse ≈ {rev:+.1f}%", []).extend(
-                        x.strip("▄◄ ") for x in subj.split(", "))
-            break
-    if gears:
-        hl.append("🚙 Max speed changed (gear ratios): " + "; ".join(
-            f"{', '.join(list(dict.fromkeys(v))[:6])} — {k}" for k, v in gears.items()))
-    # GNSS launching switched off / on for missiles
-    gnss: dict = {"disabled": [], "enabled": []}
-    for subj, notes in out.items():
-        if not subj.startswith("Weapon: "):
-            continue
-        for n_ in notes:
-            m_ = re.match(r"^(?:added gnss: (true|false)|gnss: (?:true|false) → (true|false))\b", n_)
-            if m_:
-                val_ = m_.group(1) or m_.group(2)
-                gnss["enabled" if val_ == "true" else "disabled"].extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
-    for what_, names_ in gnss.items():
-        if names_:
-            hl.append(f"🛰️ GNSS launching {what_}: {_hl_wnames(names_)}")
-    # Visual detection (how far targets are seen): base range, range per metre of size, below-horizon multiplier
-    vis, below = [], {"old": [], "new": []}
-    for n_ in out.get("Game parameters (gameparams.blkx)", []):
-        m_ = re.match(r"^visualDetectDistanceFor0mBboxDiagTarget: ([\d.]+) → ([\d.]+)(?: \(([^)]+)\))?", n_)
-        if m_:
-            vis.append(f"base range for a 0 m target {m_.group(1)} → {m_.group(2)} m" + (f" ({m_.group(3)})" if m_.group(3) else ""))
-        m_ = re.match(r"^visualDetectDistanceCoefficientFor1mBboxDiagTarget: ([\d.]+) → ([\d.]+)(?: \(([^)]+)\))?", n_)
-        if m_:
-            vis.append(f"range per metre of target size {m_.group(1)} → {m_.group(2)} m" + (f" ({m_.group(3)})" if m_.group(3) else ""))
-        m_ = re.match(r"^belowHorizonDetectionMultiplier: \[[^,\]]+, ([\d.]+)\] → \[[^,\]]+, ([\d.]+)\]", n_)
-        if m_:
-            below["old"].append(m_.group(1))
-            below["new"].append(m_.group(2))
-    if below["old"]:
-        olds_, news_ = list(dict.fromkeys(below["old"])), list(dict.fromkeys(below["new"]))
-        vis.append(f"below-horizon multiplier {' / '.join(olds_)} → {' / '.join(news_)}")
-    if vis:
-        hl.append("👁️ Visual detection changed: " + ", ".join(vis))
-    # Chaff added to / removed from the countermeasure launchers of a vehicle
-    chaff: dict = {"added": [], "removed": []}
-    for subj, notes in out.items():
-        if subj.startswith(veh_skip) or subj.startswith("__"):
-            continue
-        for n_ in notes:
-            m_ = re.match(r"^blk: \S*countermeasure\S*?(_with_chaff)?\.blk → \S*countermeasure\S*?(_with_chaff)?\.blk$", n_)
-            if m_ and bool(m_.group(1)) != bool(m_.group(2)):
-                chaff["added" if m_.group(2) else "removed"].extend(x.strip("▄◄ ") for x in subj.split(", "))
-    for what_, names_ in chaff.items():
-        if names_:
-            hl.append(f"🛡️ Chaff {'added to' if what_ == 'added' else 'removed from'} the countermeasure launchers of "
-                      + ", ".join(list(dict.fromkeys(names_))[:8]))
+    hl.extend(_hl_vehicle_systems(out, veh_skip))
     # Sensors: new entries in the detection lists, newly enabled bands
-    sens_n, sens_ids, band_n = 0, [], 0
-    for subj, notes in out.items():
-        names = [x for x in subj.split(", ") if x.startswith("Sensor: ")]
-        mc = re.match(r"^(\d+) sensors with the same change", subj)
-        if not (names or mc):
-            continue
-        n_s = len(names) or int(mc.group(1))
-        lists = [n_ for n_ in notes if re.match(r"^added \d+ list entr(y|ies): ", n_)]
-        if lists:
-            sens_n += n_s
-            for n_ in lists:
-                sens_ids += [x for x in n_.split(": ", 1)[1].split("; ") if x not in sens_ids]
-        if any(re.match(r"^added band\d+: true", n_) for n_ in notes):
-            band_n += n_s
-    chg: dict = {}                                           # sensors whose parameters changed, same change grouped
-    for subj, notes in out.items():
-        names = [x.replace("Sensor: ", "") for x in subj.split(", ") if x.startswith("Sensor: ")]
-        if re.match(r"^\d+ sensors", subj):                      # "29 sensors with the same change": the list is in a note
-            names = [x.replace("Sensor: ", "") for n_ in notes if n_.startswith("applies to: ")
-                     for x in n_.split(": ", 1)[1].split(", ")]
-        if not names or (len(names) > 12 and not re.match(r"^\d+ sensors", subj)):
-            continue
-        for n_ in notes:
-            if re.match(r"^(elevation\w*|azimuth\w*|range\w*|matchSector|limits?\w*|\w*Range)\b", n_) and "→" in n_ \
-                    and not n_.startswith("added "):
-                chg.setdefault(n_[:70], []).extend(names)
-    if chg:
-        hl.append("📡 Sensors changed: " + "; ".join(
-            (f"{len(set(v))} sensors ({', '.join(list(dict.fromkeys(v))[:3])}, +{len(set(v)) - 3})" if len(set(v)) > 5
-             else ", ".join(list(dict.fromkeys(v))[:4])) + f": {k}" for k, v in list(chg.items())[:6]))
-    if sens_n or band_n:
-        bits = []
-        if sens_n:
-            bits.append(f"{sens_n} sensors list {', '.join(dict.fromkeys(sens_ids[:4]))} in their detection lists")
-        if band_n:
-            bits.append(f"a band enabled on {band_n} sensors")
-        hl.append("📡 Sensors: " + "; ".join(bits))
-    reqs = out.get("Tech tree requirements", [])
-    if reqs:
-        shown = "; ".join(reqs[:10]) + (f" (+{len(reqs) - 10})" if len(reqs) > 10 else "")
-        hl.append("🌳 Tech tree requirements (vehicles to buy before the next tier unlocks): " + shown)
-    # Tech tree: tier moves ("rank: 3 → 5"), same move grouped
-    tiers: dict = {}
-    for subj, notes in out.items():
-        for n in notes:
-            m = re.match(r"^rank: (\d+) → (\d+)$", n)
-            if m:
-                tiers.setdefault((int(m.group(1)), int(m.group(2))), []).append(subj)
-    for (a, b), subs in tiers.items():
-        hl.append(f"🌳 Tech tree: {', '.join(dict.fromkeys(subs))}: tier {ROMAN.get(a, a)} → {ROMAN.get(b, b)}")
+    hl.extend(_hl_sensors_techtree(out))
     # Loadout changes per vehicle, vehicles with the same change grouped
     lo: dict = {}
     for subj, notes in out.items():
@@ -4267,6 +4282,16 @@ def _dedupe_names(line: str) -> str:
     return line
 
 
+@dataclass
+class MissionGroup:
+    n_files: int = 0
+    adds: int = 0
+    dels: int = 0
+    kinds: set = field(default_factory=set)
+    lines: list = field(default_factory=list)
+    maps: list = field(default_factory=list)
+
+
 def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: str | None = None) -> dict:
     """Detailed analysis of a commit: ordered {subject: [notes]} built from the patches.
     Sections: one per vehicle flight/ground model, shop entries, game params, UI code, texts."""
@@ -4302,7 +4327,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     lang_items: list = []
     code_files: list = []
     code_paths: list = []
-    mission_groups: dict = {}
+    mission_groups: dict[str, MissionGroup] = {}
     sub_spawns: dict = {}
     newv, gonev = new_vehicles(files, sha, parent_sha)
     br_rep = br_report(files, sha, parent_sha) if resolve_names else {}
@@ -4420,19 +4445,19 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
                             and not x.endswith(".blkx")), parts[0])
                 a = sum(1 for l in patch.splitlines() if l.startswith("+"))
                 d_ = sum(1 for l in patch.splitlines() if l.startswith("-"))
-                g = mission_groups.setdefault(grp, [0, 0, 0, set(), [], []])
+                g = mission_groups.setdefault(grp, MissionGroup())
                 mp_ = parts[-3] if grp == "static_units" and len(parts) >= 3 else base.rsplit(".", 1)[0]
                 mp_ = re.sub(r"_bfd.*$|_norespawn$", "", re.sub(r"^(air|tank|ship|hel)_", "", mp_)).replace("_", " ").strip().title()
-                if mp_ and mp_ not in g[5]:
-                    g[5].append(mp_)
-                g[0] += 1
-                g[1] += a
-                g[2] += d_
+                if mp_ and mp_ not in g.maps:
+                    g.maps.append(mp_)
+                g.n_files += 1
+                g.adds += a
+                g.dels += d_
                 for l in patch.splitlines():       # the changed lines themselves, e.g. +"spawnAtPeriscopeDepth": true
                     if l[:1] in "+-" and not l.startswith(("+++", "---")) and l[1:].strip():
-                        g[4].append(l[0] + " " + l[1:].strip().rstrip(","))
+                        g.lines.append(l[0] + " " + l[1:].strip().rstrip(","))
                 if kind:
-                    g[3].add(kind)
+                    g.kinds.add(kind)
                 continue
             for note in mn:
                 out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: {note}")
@@ -4534,13 +4559,13 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     for mp, cnt in sub_spawns.items():
         out.setdefault("Missions", []).append(f"{mp}: submarine spawns removed ({cnt} spawn blocks)")
     sig_groups: dict = {}
-    for grp, (n_files, adds, dels, kinds, lines, maps_) in ((k, tuple(v)) for k, v in mission_groups.items()):
-        small = adds + dels <= 6 * n_files and lines        # few lines: show them, group identical edits
-        sig = (tuple(sorted(set(lines))), ) if small else None
+    for grp, g in mission_groups.items():
+        small = g.adds + g.dels <= 6 * g.n_files and g.lines        # few lines: show them, group identical edits
+        sig = (tuple(sorted(set(g.lines))), ) if small else None
         if sig is None:
             out.setdefault("Missions", []).append(
-                f"{grp}: {n_files} file(s) edited (+{adds}/−{dels} lines)"
-                f"{' — ' + ', '.join(sorted(kinds)) if kinds else (' — maps: ' + ', '.join(maps_[:6]) if maps_ and n_files <= 6 else '')}")
+                f"{grp}: {g.n_files} file(s) edited (+{g.adds}/−{g.dels} lines)"
+                f"{' — ' + ', '.join(sorted(g.kinds)) if g.kinds else (' — maps: ' + ', '.join(g.maps[:6]) if g.maps and g.n_files <= 6 else '')}")
         else:
             sig_groups.setdefault(sig, []).append(grp)
     for (lines,), grps in sig_groups.items():
