@@ -3939,6 +3939,157 @@ def _hl_vehicle_features(out: dict, new_v: dict, new_names: set | None, veh_skip
     return hl
 
 
+def _hl_misc_features(out: dict) -> list:
+    """Misc vehicle/weapon features: BR no longer hidden, night vision, FPV, launcher speed, spall liners, radar designation."""
+    hl: list = []
+    unhid, nv, fpv = [], [], []
+    for subj, notes in out.items():
+        if subj.startswith("__"):
+            continue
+        names_ = [re.sub(r"^[^\w{(]+", "", x) for x in subj.split(", ")]
+        if any(n_ == "BR is no longer hidden" for n_ in notes):
+            unhid += names_
+        if subj.startswith("Weapon") and any(re.match(r"^hasNightVision: false → true", n_) for n_ in notes):
+            nv += [x.replace("Weapon: ", "") for x in names_]
+        if any(n_.startswith("added fpvShellThermal") for n_ in notes):
+            ap = next((n_.split(": ", 1)[1].split(", ") for n_ in notes if n_.startswith("applies to: ")), None)
+            fpv += [re.sub(r"^[^\w{(]+", "", x) for x in (ap or names_)]
+    if unhid:
+        hl.append("📈 BR no longer hidden: " + ", ".join(dict.fromkeys(unhid)))
+    if nv:
+        hl.append("🎯 Night vision enabled in FPV mode: " + ", ".join("{{w:%s}}" % x for x in dict.fromkeys(nv)))
+    if fpv:
+        hl.append(f"🛩️ FPV missile thermal camera added to {len(set(fpv))} aircraft: " + ", ".join(list(dict.fromkeys(fpv))[:8]))
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Entity", "Game", "Level", "Template", "Missions")) or subj.startswith("__"):
+            continue
+        for n_ in notes:
+            m_ = re.match(r"^battlePositionSpeed: ([\d.]+) → ([\d.]+)", n_)
+            if m_:
+                hl.append(f"🚀 {subj.strip('▄◄► ')}: max speed with the launcher unfolded {m_.group(1)} → {m_.group(2)} km/h")
+        liners = [n_ for n_ in notes if re.match(r"^added spall_liner_\d+_dm", n_)]
+        if len(liners) >= 3:
+            hl.append(f"🛡️ {subj.strip('▄◄► ')}: {len(liners)} spall liners added")
+    n_des = 0
+    for subj, notes in out.items():
+        if any(re.match(r"^added (\d+ blocks )?setDesignationSourceType", n_) for n_ in notes):
+            ap = next((n_.split(": ", 1)[1].split(", ") for n_ in notes if n_.startswith("applies to: ")), None)
+            n_des += len(ap) if ap else len([x for x in subj.split(", ") if x.startswith("Sensor: ")]) or 1
+    if n_des >= 3:
+        hl.append(f"📡 Radar designation source type set on {n_des} sensors")
+    return hl
+
+
+def _hl_cosmetics(out: dict, hl: list, ev_titles: list) -> list:
+    """Cosmetic highlights: profile background, camouflage, titles, decals, hidden vehicles, mission files, popups, banners, mission changes."""
+    new_hl: list = []
+    if out.get("New profile header texts"):
+        new_hl.append("🎨 New profile background: " + ", ".join(x.strip('"“” ') for x in out["New profile header texts"][:4]))
+    camo: dict = {}                                          # skins whose camouflage type (forest / desert / urban…) changed
+    for k_, v_ in out.items():
+        if "skinslocations" not in k_:
+            continue
+        for n_ in v_:
+            m_ = re.match(r"^(?:added )?(\w+?)/(\w+): camoType (?:\w+ → )?(\w+)", n_) or re.match(r"^(\w+?)/(\w+): camoType: (?:\w+ → )?(\w+)", n_)
+            if m_:
+                camo.setdefault(m_.group(3), []).append("{{%s}} (%s)" % (m_.group(1), m_.group(2)))
+    for ct_, units_ in camo.items():
+        new_hl.append(f"🎨 Camouflage type set to {ct_}: " + ", ".join(dict.fromkeys(units_[:8])))
+    names_t = [x.strip('"“” ') for x in out.get("new regional_titles text", []) if x.startswith(('"', "“"))]
+    if ev_titles:
+        new_hl.append("🏷️ New title: " + ", ".join(names_t if len(names_t) == len(ev_titles) else ev_titles))
+    new_decals = list(dict.fromkeys(out.get("New decals", [])))
+    names_d = [_unq(x) for x in out.get("new regional_decals text", []) if x.startswith(('"', "“"))]
+    if new_decals and not any("decal" in h_.lower() for h_ in hl + new_hl):
+        new_hl.append("🎨 New decal: " + ", ".join(names_d if len(names_d) == len(new_decals) else new_decals[:6]))
+    hidden = [k_.strip("▄◄► ") for k_, v_ in out.items()
+              if not k_.startswith(("Weapon", "Sensor", "Scene", "Game", "Entity", "Template", "__")) and "added hideFeature: !Marketplace" in v_]
+    if hidden:
+        new_hl.append("🛒 Hidden unless owned or Marketplace is available: " + ", ".join(hidden[:8]))
+    new_mis = [m_.group(1) for r_ in out.get("Missions", []) for m_ in [re.match(r"^(\w+): added mission file", r_)]
+               if m_ and not re.search(r"(^template_|_template$|_part$)", m_.group(1))]
+    if new_mis:
+        new_hl.append("🎯 New mission files: " + ", ".join(new_mis[:8]) + (f" (+{len(new_mis) - 8})" if len(new_mis) > 8 else ""))
+    for nm_ in out.get("Popups", []):
+        if nm_.startswith("new popup: "):
+            new_hl.append("📣 New popup: " + nm_[len("new popup: "):])
+    if out.get("Promo banners"):
+        new_hl.append("📣 New banner: " + "; ".join(_pretty_banner(b_) for b_ in out["Promo banners"][:3]))
+    by_map: dict = {}
+    for r_ in out.get("Missions", []):
+        m_ = re.match(r"^(\w+): ", r_)
+        if m_:
+            by_map[m_.group(1)] = by_map.get(m_.group(1), 0) + 1
+    for mp_, cnt_ in by_map.items():
+        if cnt_ >= 20:
+            new_hl.append(f"🎯 {mp_.replace('_', ' ').title()}: mission reworked ({cnt_} changes)")
+    moved: list = []                                         # objects edited with as many lines added as removed: moved around
+    for r_ in out.get("Missions", []):
+        m_ = re.match(r"^(\w+): \d+ file\(s\) edited \(\+(\d+)/−(\d+) lines\) — maps: (.+)$", r_)
+        if m_ and int(m_.group(2)) >= 200 and int(m_.group(3)) >= 200 \
+                and min(int(m_.group(2)), int(m_.group(3))) >= 0.8 * max(int(m_.group(2)), int(m_.group(3))):
+            moved += [x for x in m_.group(4).split(", ") if x not in moved]
+    if moved:
+        new_hl.append("🎯 Mission objects probably moved on: " + ", ".join(moved[:8]))
+    for r_ in out.get("Missions", []):
+        m_ = re.match(r'^(\w+): .*?- "timeToLoseInstantDetection": ([\d.]+)', r_)
+        if m_ and '+ "timeToLoseInstantDetection"' not in r_:
+            new_hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: time to lose instant detection removed (was {float(m_.group(2)):g} s)")
+        m_ = re.match(r"^(\w+): airfield sounds disabled at (\d+) points$", r_)
+        if m_:
+            new_hl.append(f"🔇 {m_.group(1).replace('_', ' ').title()}: airfield sounds disabled (×{m_.group(2)})")
+    return new_hl
+
+
+def _hl_drop_speed(out: dict) -> list:
+    """Submarine mines / torpedoes drop speed changes."""
+    hl: list = []
+    drops: dict = {}
+    for subj, notes in out.items():
+        for n_ in notes:
+            m_ = re.match(r"^dropSpeed: ([\d.]+) → ([\d.]+)", n_)
+            if subj.startswith("Weapon preset: ") and m_:
+                drops.setdefault(f"{m_.group(1)} → {m_.group(2)} m/s", []).extend(x.replace("Weapon preset: ", "") for x in subj.split(", "))
+    for chg_, presets in drops.items():
+        hl.append(f"🚢 Drop speed of mines / torpedoes {chg_} on {len(set(presets))} loadouts")
+    return hl
+
+
+def _hl_gun_ammo(out: dict) -> list:
+    """Ammunition / gun tweaks on vehicles (ground, naval)."""
+    hl: list = []
+    ammo: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
+            continue
+        keep = [n for n in notes if re.match(r"^(bullets|reloadTime|reloadTimeMult|shotFreq|recoilMultiplier|bulletsCluster)\b", n)][:3]
+        if keep:
+            ammo.setdefault("; ".join(keep), []).append(subj)
+    if ammo:
+        hl.append("🔫 Gun / ammo changes: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in ammo.items())[:900])
+    return hl
+
+
+def _hl_new_texts(out: dict, hl: list, ev_titles: list) -> list:
+    """New texts: controls, menus, missions, events…"""
+    hl_out: list = []
+    txt_bits = []
+    for k, notes in out.items():
+        m = re.match(r"^new (.+?) texts?$", k)
+        if m and m.group(1) not in ("decal", "title", "medal") and not (
+                (m.group(1) == "regional_decals" and any(h_.startswith("🎨 New decal") for h_ in hl))
+                or (m.group(1) == "regional_titles" and ev_titles)):
+            items = [_unq(n.split("\n")[0]) for n in notes if n.startswith(('"', "“")) and len(n.split("\n")[0]) < 60]
+            if items:
+                head = ", ".join(items[:6]) + (f" (+{len(items) - 6})" if len(items) > 6 else "")
+                txt_bits.append(f"{m.group(1)}: {head}")
+        elif k.endswith(" text changes") and notes:
+            txt_bits.append("renamed: " + ", ".join(n.replace('"', "") for n in notes[:4] if "->" in n))
+    if txt_bits:
+        hl_out.append("📝 New texts: " + "; ".join(txt_bits))
+    return hl_out
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
                      sound_lines: list | None = None, new_names: set | None = None) -> list:
@@ -3998,130 +4149,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     hl.extend(_hl_sensors_techtree(out))
     # Loadout changes per vehicle, vehicles with the same change grouped
     hl.extend(_hl_loadouts(out))
-    unhid, nv, fpv = [], [], []
-    for subj, notes in out.items():
-        if subj.startswith("__"):
-            continue
-        names_ = [re.sub(r"^[^\w{(]+", "", x) for x in subj.split(", ")]
-        if any(n_ == "BR is no longer hidden" for n_ in notes):
-            unhid += names_
-        if subj.startswith("Weapon") and any(re.match(r"^hasNightVision: false → true", n_) for n_ in notes):
-            nv += [x.replace("Weapon: ", "") for x in names_]
-        if any(n_.startswith("added fpvShellThermal") for n_ in notes):
-            ap = next((n_.split(": ", 1)[1].split(", ") for n_ in notes if n_.startswith("applies to: ")), None)
-            fpv += [re.sub(r"^[^\w{(]+", "", x) for x in (ap or names_)]
-    if unhid:
-        hl.append("📈 BR no longer hidden: " + ", ".join(dict.fromkeys(unhid)))
-    if nv:
-        hl.append("🎯 Night vision enabled in FPV mode: " + ", ".join("{{w:%s}}" % x for x in dict.fromkeys(nv)))
-    if fpv:
-        hl.append(f"🛩️ FPV missile thermal camera added to {len(set(fpv))} aircraft: " + ", ".join(list(dict.fromkeys(fpv))[:8]))
-    for subj, notes in out.items():
-        if subj.startswith(("Weapon", "Sensor", "Scene", "Entity", "Game", "Level", "Template", "Missions")) or subj.startswith("__"):
-            continue
-        for n_ in notes:
-            m_ = re.match(r"^battlePositionSpeed: ([\d.]+) → ([\d.]+)", n_)
-            if m_:
-                hl.append(f"🚀 {subj.strip('▄◄► ')}: max speed with the launcher unfolded {m_.group(1)} → {m_.group(2)} km/h")
-        liners = [n_ for n_ in notes if re.match(r"^added spall_liner_\d+_dm", n_)]
-        if len(liners) >= 3:
-            hl.append(f"🛡️ {subj.strip('▄◄► ')}: {len(liners)} spall liners added")
-    n_des = 0
-    for subj, notes in out.items():
-        if any(re.match(r"^added (\d+ blocks )?setDesignationSourceType", n_) for n_ in notes):
-            ap = next((n_.split(": ", 1)[1].split(", ") for n_ in notes if n_.startswith("applies to: ")), None)
-            n_des += len(ap) if ap else len([x for x in subj.split(", ") if x.startswith("Sensor: ")]) or 1
-    if n_des >= 3:
-        hl.append(f"📡 Radar designation source type set on {n_des} sensors")
-    if out.get("New profile header texts"):
-        hl.append("🎨 New profile background: " + ", ".join(x.strip('"“” ') for x in out["New profile header texts"][:4]))
-    camo: dict = {}                                          # skins whose camouflage type (forest / desert / urban…) changed
-    for k_, v_ in out.items():
-        if "skinslocations" not in k_:
-            continue
-        for n_ in v_:
-            m_ = re.match(r"^(?:added )?(\w+?)/(\w+): camoType (?:\w+ → )?(\w+)", n_) or re.match(r"^(\w+?)/(\w+): camoType: (?:\w+ → )?(\w+)", n_)
-            if m_:
-                camo.setdefault(m_.group(3), []).append("{{%s}} (%s)" % (m_.group(1), m_.group(2)))
-    for ct_, units_ in camo.items():
-        hl.append(f"🎨 Camouflage type set to {ct_}: " + ", ".join(dict.fromkeys(units_[:8])))
+    hl.extend(_hl_misc_features(out))
     ev_titles = [n_[len("new title: "):] for n_ in out.get("Event unlocks", []) if n_.startswith("new title: ")]
-    names_t = [x.strip('"“” ') for x in out.get("new regional_titles text", []) if x.startswith(('"', "“"))]
-    if ev_titles:
-        hl.append("🏷️ New title: " + ", ".join(names_t if len(names_t) == len(ev_titles) else ev_titles))
-    new_decals = list(dict.fromkeys(out.get("New decals", [])))
-    names_d = [_unq(x) for x in out.get("new regional_decals text", []) if x.startswith(('"', "“"))]
-    if new_decals and not any("decal" in h_.lower() for h_ in hl):
-        hl.append("🎨 New decal: " + ", ".join(names_d if len(names_d) == len(new_decals) else new_decals[:6]))
-    hidden = [k_.strip("▄◄► ") for k_, v_ in out.items()
-              if not k_.startswith(("Weapon", "Sensor", "Scene", "Game", "Entity", "Template", "__")) and "added hideFeature: !Marketplace" in v_]
-    if hidden:
-        hl.append("🛒 Hidden unless owned or Marketplace is available: " + ", ".join(hidden[:8]))
-    new_mis = [m_.group(1) for r_ in out.get("Missions", []) for m_ in [re.match(r"^(\w+): added mission file", r_)]
-               if m_ and not re.search(r"(^template_|_template$|_part$)", m_.group(1))]
-    if new_mis:
-        hl.append("🎯 New mission files: " + ", ".join(new_mis[:8]) + (f" (+{len(new_mis) - 8})" if len(new_mis) > 8 else ""))
-    for nm_ in out.get("Popups", []):
-        if nm_.startswith("new popup: "):
-            hl.append("📣 New popup: " + nm_[len("new popup: "):])
-    if out.get("Promo banners"):
-        hl.append("📣 New banner: " + "; ".join(_pretty_banner(b_) for b_ in out["Promo banners"][:3]))
-    by_map: dict = {}
-    for r_ in out.get("Missions", []):
-        m_ = re.match(r"^(\w+): ", r_)
-        if m_:
-            by_map[m_.group(1)] = by_map.get(m_.group(1), 0) + 1
-    for mp_, cnt_ in by_map.items():
-        if cnt_ >= 20:
-            hl.append(f"🎯 {mp_.replace('_', ' ').title()}: mission reworked ({cnt_} changes)")
-    moved: list = []                                         # objects edited with as many lines added as removed: moved around
-    for r_ in out.get("Missions", []):
-        m_ = re.match(r"^(\w+): \d+ file\(s\) edited \(\+(\d+)/−(\d+) lines\) — maps: (.+)$", r_)
-        if m_ and int(m_.group(2)) >= 200 and int(m_.group(3)) >= 200 \
-                and min(int(m_.group(2)), int(m_.group(3))) >= 0.8 * max(int(m_.group(2)), int(m_.group(3))):
-            moved += [x for x in m_.group(4).split(", ") if x not in moved]
-    if moved:
-        hl.append("🎯 Mission objects probably moved on: " + ", ".join(moved[:8]))
-    for r_ in out.get("Missions", []):
-        m_ = re.match(r'^(\w+): .*?- "timeToLoseInstantDetection": ([\d.]+)', r_)
-        if m_ and '+ "timeToLoseInstantDetection"' not in r_:
-            hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: time to lose instant detection removed (was {float(m_.group(2)):g} s)")
-        m_ = re.match(r"^(\w+): airfield sounds disabled at (\d+) points$", r_)
-        if m_:
-            hl.append(f"🔇 {m_.group(1).replace('_', ' ').title()}: airfield sounds disabled (×{m_.group(2)})")
-    drops: dict = {}                                         # submarine mines / torpedoes drop speed
-    for subj, notes in out.items():
-        for n_ in notes:
-            m_ = re.match(r"^dropSpeed: ([\d.]+) → ([\d.]+)", n_)
-            if subj.startswith("Weapon preset: ") and m_:
-                drops.setdefault(f"{m_.group(1)} → {m_.group(2)} m/s", []).extend(x.replace("Weapon preset: ", "") for x in subj.split(", "))
-    for chg_, presets in drops.items():
-        hl.append(f"🚢 Drop speed of mines / torpedoes {chg_} on {len(set(presets))} loadouts")
-    # Ammunition / gun tweaks on vehicles (ground, naval)
-    ammo: dict = {}
-    for subj, notes in out.items():
-        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
-            continue
-        keep = [n for n in notes if re.match(r"^(bullets|reloadTime|reloadTimeMult|shotFreq|recoilMultiplier|bulletsCluster)\b", n)][:3]
-        if keep:
-            ammo.setdefault("; ".join(keep), []).append(subj)
-    if ammo:
-        hl.append("🔫 Gun / ammo changes: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in ammo.items())[:900])
-    # New texts: controls, menus, missions, events…
-    txt_bits = []
-    for k, notes in out.items():
-        m = re.match(r"^new (.+?) texts?$", k)
-        if m and m.group(1) not in ("decal", "title", "medal") and not (
-                (m.group(1) == "regional_decals" and any(h_.startswith("🎨 New decal") for h_ in hl))
-                or (m.group(1) == "regional_titles" and ev_titles)):
-            items = [_unq(n.split("\n")[0]) for n in notes if n.startswith(('"', "“")) and len(n.split("\n")[0]) < 60]
-            if items:
-                head = ", ".join(items[:6]) + (f" (+{len(items) - 6})" if len(items) > 6 else "")
-                txt_bits.append(f"{m.group(1)}: {head}")
-        elif k.endswith(" text changes") and notes:
-            txt_bits.append("renamed: " + ", ".join(n.replace('"', "") for n in notes[:4] if "->" in n))
-    if txt_bits:
-        hl.append("📝 New texts: " + "; ".join(txt_bits))
+    hl.extend(_hl_cosmetics(out, hl, ev_titles))
+    hl.extend(_hl_drop_speed(out))
+    hl.extend(_hl_gun_ammo(out))
+    hl.extend(_hl_new_texts(out, hl, ev_titles))
     # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
     hl.extend(_hl_weapons_rebalanced(out))
     # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
