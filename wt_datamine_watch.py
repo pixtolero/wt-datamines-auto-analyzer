@@ -3607,6 +3607,72 @@ def _hl_weapons_rebalanced(out: dict) -> list:
     return hl
 
 
+def _hl_modifications(out: dict) -> list:
+    """Modification tree changes per vehicle (removed / added / reworked)."""
+    hl: list = []
+    mod_groups: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
+            continue
+        rem, add = {}, {}
+        for n in notes:
+            m = re.match(r"^(removed|added) (\w+):.*(?:tier|prevModification|reqModification|modClass).*$", n)
+            if m and not m.group(2) in ("node", "preset", "emitter"):
+                (rem if m.group(1) == "removed" else add)[m.group(2)] = n
+        if not (rem or add):
+            continue
+        reworked = [k for k in rem if k in add]
+        gone = [k for k in rem if k not in add]
+        new = [k for k in add if k not in rem]
+        bits = []
+        if gone:
+            bits.append("removed: " + ", ".join("{{m:" + k + "}}" for k in gone[:8]))
+        if new:
+            bits.append("added: " + ", ".join("{{m:" + k + "}}" for k in new[:8]))
+        if reworked:
+            bits.append("requirements changed: " + ", ".join("{{m:" + k + "}}" for k in reworked[:8]))
+        if len(rem) + len(add) >= 2 or new:
+            mod_groups.setdefault("; ".join(bits), []).append(subj.lstrip("▄◄► "))
+    for bits_txt, subjects in mod_groups.items():
+        hl.append(f"🔧 {', '.join(subjects)}: modifications — {bits_txt}")
+    return hl
+
+
+def _hl_skins(files: list, ph) -> list:
+    """New camouflages / skins highlights."""
+    hl: list = []
+    all_skins = skin_unlock_notes(files)
+    if len(all_skins) >= 6:                                  # a skin pack for many vehicles: one line per price
+        by_tail: dict = {}
+        fam: dict = {}                                       # same aircraft under several nations (us_f_35a, uk_f_35a…)
+        for unit, skins in all_skins.items():
+            stem = unit.rsplit("_", 1)[0] if unit.count("_") >= 2 else unit
+            fam.setdefault(stem if re.search(r"\d", stem) else unit, []).append(unit)
+        merged = {}
+        for units_ in fam.values():
+            allsk = [x for u in units_ for x in all_skins[u]]
+            merged[units_[0]] = (allsk, len(units_))
+        for unit, (skins, nvar) in merged.items():
+            costs = {c for _, c in skins if c is not None}
+            c0 = next(iter(costs)) if len(costs) == 1 else None
+            tail = ("" if c0 is None and costs else " — free" if c0 == 0 else " — not sold for GE" if c0 is not None and c0 < 0
+                    else f" — {c0} GE each" if c0 else "")
+            by_tail.setdefault(tail, []).append(f"{ph(unit)} ×{len(skins)}" + (f" ({nvar} variants)" if nvar > 1 else ""))
+        for tail, units in by_tail.items():
+            hl.append(f"🎨 New camouflages for {len(units)} vehicle{'s' if len(units) > 1 else ''}: " + ", ".join(units) + tail)
+        all_skins = {}
+    for unit, skins in all_skins.items():
+        costs = {c for _, c in skins if c is not None}
+        if len(costs) == 1:                                  # one price for all: say it once
+            c0 = next(iter(costs))
+            names = ", ".join(sk for sk, _ in skins)
+            tail = " — free" if c0 == 0 else " — not sold for GE" if c0 < 0 else f" — {c0} GE each"
+        else:
+            names, tail = ", ".join(sk if c is None else f"{sk} ({c} GE)" for sk, c in skins), ""
+        hl.append(f"🎨 {len(skins)} new camouflage{'s' if len(skins) > 1 else ''} for {ph(unit)}: {names}{tail}")
+    return hl
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
                      sound_lines: list | None = None, new_names: set | None = None) -> list:
@@ -4005,60 +4071,8 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
     hl.extend(_hl_weapons_rebalanced(out))
     # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
-    mod_groups: dict = {}
-    for subj, notes in out.items():
-        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
-            continue
-        rem, add = {}, {}
-        for n in notes:
-            m = re.match(r"^(removed|added) (\w+):.*(?:tier|prevModification|reqModification|modClass).*$", n)
-            if m and not m.group(2) in ("node", "preset", "emitter"):
-                (rem if m.group(1) == "removed" else add)[m.group(2)] = n
-        if not (rem or add):
-            continue
-        reworked = [k for k in rem if k in add]
-        gone = [k for k in rem if k not in add]
-        new = [k for k in add if k not in rem]
-        bits = []
-        if gone:
-            bits.append("removed: " + ", ".join("{{m:" + k + "}}" for k in gone[:8]))
-        if new:
-            bits.append("added: " + ", ".join("{{m:" + k + "}}" for k in new[:8]))
-        if reworked:
-            bits.append("requirements changed: " + ", ".join("{{m:" + k + "}}" for k in reworked[:8]))
-        if len(rem) + len(add) >= 2 or new:
-            mod_groups.setdefault("; ".join(bits), []).append(subj.lstrip("▄◄► "))
-    for bits_txt, subjects in mod_groups.items():
-        hl.append(f"🔧 {', '.join(subjects)}: modifications — {bits_txt}")
-    all_skins = skin_unlock_notes(files)
-    if len(all_skins) >= 6:                                  # a skin pack for many vehicles: one line per price
-        by_tail: dict = {}
-        fam: dict = {}                                       # same aircraft under several nations (us_f_35a, uk_f_35a…)
-        for unit, skins in all_skins.items():
-            stem = unit.rsplit("_", 1)[0] if unit.count("_") >= 2 else unit
-            fam.setdefault(stem if re.search(r"\d", stem) else unit, []).append(unit)
-        merged = {}
-        for units_ in fam.values():
-            allsk = [x for u in units_ for x in all_skins[u]]
-            merged[units_[0]] = (allsk, len(units_))
-        for unit, (skins, nvar) in merged.items():
-            costs = {c for _, c in skins if c is not None}
-            c0 = next(iter(costs)) if len(costs) == 1 else None
-            tail = ("" if c0 is None and costs else " — free" if c0 == 0 else " — not sold for GE" if c0 is not None and c0 < 0
-                    else f" — {c0} GE each" if c0 else "")
-            by_tail.setdefault(tail, []).append(f"{ph(unit)} ×{len(skins)}" + (f" ({nvar} variants)" if nvar > 1 else ""))
-        for tail, units in by_tail.items():
-            hl.append(f"🎨 New camouflages for {len(units)} vehicle{'s' if len(units) > 1 else ''}: " + ", ".join(units) + tail)
-        all_skins = {}
-    for unit, skins in all_skins.items():
-        costs = {c for _, c in skins if c is not None}
-        if len(costs) == 1:                                  # one price for all: say it once
-            c0 = next(iter(costs))
-            names = ", ".join(sk for sk, _ in skins)
-            tail = " — free" if c0 == 0 else " — not sold for GE" if c0 < 0 else f" — {c0} GE each"
-        else:
-            names, tail = ", ".join(sk if c is None else f"{sk} ({c} GE)" for sk, c in skins), ""
-        hl.append(f"🎨 {len(skins)} new camouflage{'s' if len(skins) > 1 else ''} for {ph(unit)}: {names}{tail}")
+    hl.extend(_hl_modifications(out))
+    hl.extend(_hl_skins(files, ph))
     for n_ in out.get("Missions", []):
         if "join-in-progress" in n_:
             hl.append("🗺️ Mission: " + _one_line(n_, 400))
