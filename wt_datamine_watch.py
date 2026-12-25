@@ -3695,51 +3695,9 @@ def _hl_sounds(files: list, sound_lines: list | None) -> list:
     return hl
 
 
-def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
-                     unlock_ids: dict, out: dict, img_out: list | None = None,
-                     sound_lines: list | None = None, new_names: set | None = None) -> list:
-    """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
-    events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
-    Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
+def _hl_br_changes(br_rep: dict, new_v: dict, ph) -> list:
+    """BR mode changes and BR penalties highlights."""
     hl: list = []
-    ph = lambda e: "{{" + e + "}}"
-    more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
-    shop = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/shop.blkx")), "")
-    tags = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/unittags.blkx")), "")
-
-    inf_set = {m.group(2) for f in files if f.get("status") == "added"
-               for m in [_UNIT_FILE_RE.search(f["path"])] if m and m.group(1) in _NOT_VEHICLE_DIRS}
-    inf_new = {k: v for k, v in new_v.items() if k in inf_set}             # infantry: own line, not a vehicle
-    new_all, new_v = new_v, {k: v for k, v in new_v.items() if k not in inf_set}
-    events: dict = {}
-    new_lines: list = []
-    for ent, (cc, facts) in new_v.items():
-        bits = [x for x in facts if x.startswith("tier ")]
-        bits += ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
-        bits += [x for x in facts if x.startswith("premium:")]
-        shop_a = _added_block_attrs(shop, ent, ("event", "gift"))
-        if shop_a.get("event"):
-            bits.append(f"event {shop_a['event']}")
-            events.setdefault(shop_a["event"], []).append(ent)
-        rel = _added_block_attrs(tags, ent, ("releaseDate",)).get("releaseDate")
-        if rel:
-            bits.append("release " + rel[:10])
-        tail = " — " + " · ".join(bits) if bits else ""
-        new_lines.append((tail, ent[:8], ph(ent) + (f" [{cc}]" if cc else "")))
-    by_bits: dict = {}                                       # same facts and same id family (f_16c_block_50_*): one line
-    for tail_, fam_, who_ in new_lines:
-        by_bits.setdefault((tail_, fam_), []).append(who_)
-    for (tail_, _fam_), who in by_bits.items():              # several variants with the same facts share one line
-        if len(who) >= 3:
-            hl.append("🆕 " + ", ".join(who) + tail_)
-        else:
-            hl.extend("🆕 " + w_ + tail_ for w_ in who)
-    for ent, (cc, facts) in inf_new.items():
-        tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
-        hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
-    if gone_v:
-        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in gone_v))
-
     by_ent: dict = {}
     for label, items in (br_rep.get("modes") or {}).items():
         for e, o, n in items:
@@ -3758,7 +3716,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                        else f"+{o / 3:.1f} → +{n / 3:.1f}")
                 pen.setdefault(("{{m:" + mod + "}}", txt), []).append(ph(e))
         hl.append("📈 BR penalties: " + "; ".join(f"{m} {t} ({', '.join(dict.fromkeys(v))})" for (m, t), v in pen.items()))
+    return hl
 
+
+def _hl_events_unlocks(lang_items: list, events: dict, unlock_ids: dict, ph) -> list:
+    """Event and unlock highlights (decals, titles, medals, profile frames, trophies)."""
+    hl: list = []
     ev_txt = [n for base, key, o, n in lang_items
               if base == "special_events.csv" and o is None and n and not _HL_DESC_RE.search(key)]
     for ev, ids in events.items():
@@ -3784,7 +3747,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             by_type.setdefault(typ, []).append(ident)
     for typ, ids in by_type.items():
         hl.append(f"{_HL_LANG[_HL_UNLOCK_TYPE[typ]][0]} {len(ids)} new {typ} unlock(s): " + ", ".join(ids))
+    return hl
 
+
+def _hl_images(files: list, ph, img_out: list | None) -> tuple:
+    """Image highlights (profile frames, decals, vehicle art). Returns (hl_lines, art_dict)."""
+    hl: list = []
     added = [f["path"] for f in files if f.get("status") == "added" and _IMG_EXT_RE.search(f["path"])]
     frames = [re.sub(r"^frame_", "", Path(p).stem) for p in added if "/avatar_frames/" in p]
     decal_imgs = [p for p in added if re.search(r"/decals?/", p)]
@@ -3841,6 +3809,58 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         for p_ in decal_imgs:
             if shown.search(p_):
                 img_out.append(f"decal {Path(p_).stem}|{p_}")
+    return hl, art
+
+
+def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
+                     unlock_ids: dict, out: dict, img_out: list | None = None,
+                     sound_lines: list | None = None, new_names: set | None = None) -> list:
+    """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
+    events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
+    Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
+    hl: list = []
+    ph = lambda e: "{{" + e + "}}"
+    more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
+    shop = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/shop.blkx")), "")
+    tags = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/unittags.blkx")), "")
+
+    inf_set = {m.group(2) for f in files if f.get("status") == "added"
+               for m in [_UNIT_FILE_RE.search(f["path"])] if m and m.group(1) in _NOT_VEHICLE_DIRS}
+    inf_new = {k: v for k, v in new_v.items() if k in inf_set}             # infantry: own line, not a vehicle
+    new_all, new_v = new_v, {k: v for k, v in new_v.items() if k not in inf_set}
+    events: dict = {}
+    new_lines: list = []
+    for ent, (cc, facts) in new_v.items():
+        bits = [x for x in facts if x.startswith("tier ")]
+        bits += ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+        bits += [x for x in facts if x.startswith("premium:")]
+        shop_a = _added_block_attrs(shop, ent, ("event", "gift"))
+        if shop_a.get("event"):
+            bits.append(f"event {shop_a['event']}")
+            events.setdefault(shop_a["event"], []).append(ent)
+        rel = _added_block_attrs(tags, ent, ("releaseDate",)).get("releaseDate")
+        if rel:
+            bits.append("release " + rel[:10])
+        tail = " — " + " · ".join(bits) if bits else ""
+        new_lines.append((tail, ent[:8], ph(ent) + (f" [{cc}]" if cc else "")))
+    by_bits: dict = {}                                       # same facts and same id family (f_16c_block_50_*): one line
+    for tail_, fam_, who_ in new_lines:
+        by_bits.setdefault((tail_, fam_), []).append(who_)
+    for (tail_, _fam_), who in by_bits.items():              # several variants with the same facts share one line
+        if len(who) >= 3:
+            hl.append("🆕 " + ", ".join(who) + tail_)
+        else:
+            hl.extend("🆕 " + w_ + tail_ for w_ in who)
+    for ent, (cc, facts) in inf_new.items():
+        tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+        hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
+    if gone_v:
+        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in gone_v))
+
+    hl.extend(_hl_br_changes(br_rep, new_v, ph))
+    hl.extend(_hl_events_unlocks(lang_items, events, unlock_ids, ph))
+    img_hl, _art = _hl_images(files, ph, img_out)
+    hl.extend(img_hl)
     # Economy summary: how many vehicles, and which way each price moved
     trend: dict = {}
     big: list = []
