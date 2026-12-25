@@ -252,6 +252,6 @@ class Tray:
     def _safe(fn):
         try:
             fn()
-        except Exception:
-            pass
+        except Exception as e:
+            print(f"tray: action failed: {e}", file=sys.stderr)
         return False

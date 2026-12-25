@@ -786,7 +786,7 @@ def progress(frac: float, key: str = "", **kw) -> None:
     if cb:
         try:
             cb(max(0.0, min(1.0, frac)), key, kw)
-        except Exception:
+        except (TypeError, ValueError, AttributeError):
             pass
 
 
@@ -990,7 +990,7 @@ def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
             for fut in jobs:
                 try:
                     fut.result()
-                except Exception:
+                except (requests.RequestException, OSError, ValueError):
                     pass
                 fetched += 1
                 if fetched % 10 == 0:
@@ -5200,14 +5200,12 @@ CRON_LOCK = STATE_FILE.with_suffix(".lock")
 
 
 def _crontab_read() -> str:
-    import subprocess
     r = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
     # "no crontab for user" exits 1 with an empty stdout: treat as an empty crontab
     return r.stdout if r.returncode == 0 else ""
 
 
 def _crontab_write(text: str) -> bool:
-    import subprocess
     r = subprocess.run(["crontab", "-"], input=text, capture_output=True, text=True)
     if r.returncode != 0:
         print(RED(f"crontab failed: {r.stderr.strip() or r.returncode}"))
