@@ -29,7 +29,7 @@ def load_fixture(name="dump_2.62.0.21.json.gz"):
 
 def gui_strings():
     """STRINGS of the GUI, read from the source (GTK is not needed): {lang: {key: text}}."""
-    tree = ast.parse((ROOT / "wt_datamine_gui.py").read_text(encoding="utf-8"))
+    tree = ast.parse((ROOT / "i18n_gui.py").read_text(encoding="utf-8"))
     for node in tree.body:
         if isinstance(node, ast.Assign) and getattr(node.targets[0], "id", "") == "STRINGS":
             return ast.literal_eval(node.value)
