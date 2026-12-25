@@ -3368,6 +3368,14 @@ def skin_unlock_notes(files: list) -> dict:
     return {k: [(a, b) for a, b in v] for k, v in out.items()}
 
 
+def _parse_float_list(s: str) -> list | None:
+    """Parse a comma-separated list of floats like '-10, 0, 1' -> [-10.0, 0.0, 1.0]. Returns None on failure."""
+    try:
+        return [float(x.strip()) for x in s.split(",")]
+    except ValueError:
+        return None
+
+
 def _hl_vehicle_systems(out: dict, veh_skip: tuple) -> list:
     """Gearbox ratios, GNSS launching, visual detection and chaff highlights from the detail notes."""
     hl: list = []
@@ -3380,11 +3388,11 @@ def _hl_vehicle_systems(out: dict, veh_skip: tuple) -> list:
             m_ = re.match(r"^ratio: \[([-\d.,\s]+)\] → \[([-\d.,\s]+)\]$", n_)
             if not m_:
                 continue
-            try:
-                a_ = [float(x) for x in m_.group(1).split(",")]
-                b_ = [float(x) for x in m_.group(2).split(",")]
-            except ValueError:
+            a_ = _parse_float_list(m_.group(1))
+            b_ = _parse_float_list(m_.group(2))
+            if a_ is None or b_ is None:
                 continue
+            # Expected structure: [reverse, neutral, ..., forward] with reverse < 0, neutral = 0, forward > 0
             if len(a_) >= 3 and len(b_) >= 3 and a_[0] < 0 and b_[0] < 0 and a_[1] == 0 == b_[1] and a_[-1] > 0 and b_[-1] > 0:
                 fwd = (a_[-1] / b_[-1] - 1) * 100
                 rev = (a_[0] / b_[0] - 1) * 100
