@@ -2,6 +2,19 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.5.32] - 2026-12-25
+
+### Changed
+- Dumps 2.63.0.36 to .40: several new vehicles with the same facts (the six F-16C nuke variants) share one `🆕` line, `🛒` vehicles hidden unless owned / Marketplace, `🎯` new mission files (Northern Islands, Archipelago).
+- Dumps 2.63.0.41 to .45:
+  - `🚙` gearbox ratio changes show the resulting top speed change (NKL-26, NKL-26 (M-8), MR-VP: forward ≈ +16.5 %, reverse ≈ +66.7 %).
+  - `🛰️` GNSS launching switched off (or on) on missiles (ASM-3, Kh-35U / UE, Termit, Harpoon…).
+  - `👁️` visual detection settings (base range, range per metre of target size, below-horizon multiplier).
+  - `🛡️` chaff added to (or removed from) the countermeasure launchers of a vehicle (F-16C killstreak variants).
+  - `🎨` new decals are reported with their name, `✈️` flight model changes of the aerodynamic centre (Mach) are named, and the IR seeker `gateWidth` joins the `🚀` weapon card next to `rangeBand2`.
+  - `🎯` mission objects edited with as many lines added as removed are reported as probably moved (with the map names), the removal of `timeToLoseInstantDetection` and `🔇` disabled airfield sounds are listed.
+- Quotes: a text that itself starts with a quote (`"Looking into 2027" decal`) keeps it; untranslated promo banner keys (`#unlocks/chapter/aerosledge`) show as `Aerosledge`; event titles / decal names no longer appear twice (`🏷️` / `🎨` and `📝`).
+
 ## [1.5.31] - 2026-12-23
 
 ### Changed

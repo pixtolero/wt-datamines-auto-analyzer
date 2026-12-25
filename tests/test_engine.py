@@ -669,6 +669,98 @@ class Dumps32And33(unittest.TestCase):
         self.assertIn("🏷️ New title: Aerosledger", hl)
 
 
+class Dumps36To40(unittest.TestCase):
+    def test_new_vehicles_grouped_hidden_and_new_missions(self):
+        new_v = {f"f_16c_block_50_{c}": (c, ["tier 8", "BR: AB 13.7 / RB 14.0 / SB 14.0"]) for c in ("us", "de", "uk")}
+        out = {"T-34-85 (TPO-50)": ["added hideFeature: !Marketplace"],
+               "Missions": ["air_northern_islands_bfd_norespawn: added mission file (1174 lines)",
+                            "template_airfields_high_ranks: added mission file (10 lines)"]}
+        hl = wt.build_highlights([], new_v, {}, {}, [], {}, out)
+        news = [h for h in hl if h.startswith("🆕")]
+        self.assertEqual(len(news), 1)
+        self.assertTrue(all("{{f_16c_block_50_" + c + "}}" in news[0] for c in ("us", "de", "uk")))
+        self.assertIn("🛒 Hidden unless owned or Marketplace is available: T-34-85 (TPO-50)", hl)
+        self.assertIn("🎯 New mission files: air_northern_islands_bfd_norespawn", hl)
+
+
+class Dumps41To45(unittest.TestCase):
+    def _hl(self, out):
+        return wt.build_highlights([], {}, {}, {}, [], {}, out)
+
+    def test_gear_ratios_become_a_speed_line(self):
+        hl = self._hl({"MR-VP, NKL-26": ["ratio: [-10, 0, 1] → [-6, 0, 0.85857]"]})
+        self.assertIn("🚙 Max speed changed (gear ratios): MR-VP, NKL-26 — forward ≈ +16.5%, reverse ≈ +66.7%", hl)
+
+    def test_gnss_launching_disabled(self):
+        out = {f"Weapon: w{i}": ["added gnss: false"] for i in range(6)}
+        hl = self._hl(out)
+        self.assertIn("🛰️ GNSS launching disabled: 6 weapons ({{w:w0}}, {{w:w1}}, {{w:w2}}, +3)", hl)
+        hl = self._hl({"Weapon: a": ["gnss: false → true"]})
+        self.assertIn("🛰️ GNSS launching enabled: {{w:a}}", hl)
+
+    def test_visual_detection(self):
+        notes = ["belowHorizonDetectionMultiplier: [1, 3.2] → [1, 2.2]", "belowHorizonDetectionMultiplier: [1, 4] → [1, 2.2]",
+                 "visualDetectDistanceFor0mBboxDiagTarget: 4000 → 9000 (+125%)",
+                 "visualDetectDistanceCoefficientFor1mBboxDiagTarget: 400 → 300 (-25%)"]
+        line = [h for h in self._hl({"Game parameters (gameparams.blkx)": notes}) if h.startswith("👁️")][0]
+        self.assertIn("base range for a 0 m target 4000 → 9000 m (+125%)", line)
+        self.assertIn("range per metre of target size 400 → 300 m (-25%)", line)
+        self.assertIn("below-horizon multiplier 3.2 / 4 → 2.2", line)
+
+    def test_chaff_added_to_countermeasures(self):
+        a = "gamedata/weapons/rocketGuns/countermeasure_split_launcher_jet"
+        hl = self._hl({"F-16CM": [f"blk: {a}.blk → {a}_with_chaff.blk"]})
+        self.assertIn("🛡️ Chaff added to the countermeasure launchers of F-16CM", hl)
+        hl = self._hl({"F-16CM": [f"blk: {a}_with_chaff.blk → {a}.blk"]})
+        self.assertIn("🛡️ Chaff removed from the countermeasure launchers of F-16CM", hl)
+        self.assertEqual([h for h in self._hl({"X": [f"blk: {a}.blk → {a}.blk"]}) if "Chaff" in h], [])
+
+    def test_new_decal_uses_its_text_and_is_not_repeated_as_text(self):
+        out = {"New decals": ["looking_to_2027_decal"], "new regional_decals text": ['""Looking into 2027" decal"']}
+        hl = self._hl(out)
+        self.assertIn('🎨 New decal: "Looking into 2027" decal', hl)
+        self.assertFalse([h for h in hl if h.startswith("📝")])
+
+    def test_banner_loc_keys_are_prettified(self):
+        self.assertEqual(wt._pretty_banner("#unlocks/chapter/aerosledge (2026-12-23 → 2027-01-02)"),
+                         "Aerosledge (2026-12-23 → 2027-01-02)")
+        self.assertEqual(wt._pretty_banner("The Snowman (2026-12-17 → 2027-01-13)"), "The Snowman (2026-12-17 → 2027-01-13)")
+        hl = self._hl({"Promo banners": ["#unlocks/chapter/aerosledge (2026-12-23 → 2027-01-02)"]})
+        self.assertIn("📣 New banner: Aerosledge (2026-12-23 → 2027-01-02)", hl)
+
+    def test_mission_lines(self):
+        out = {"Missions": ["static_units: 4 file(s) edited (+2542/−2542 lines) — maps: Archipelago, Northern Islands",
+                            "bfd: 2 file(s) edited (+39/−39 lines) — maps: Archipelago, Northern Islands",
+                            'nuclear_escalation: - "timeToLoseInstantDetection": 10.0',
+                            "eastern_europe_infcon: airfield sounds disabled at 33 points"]}
+        hl = self._hl(out)
+        self.assertIn("🎯 Mission objects probably moved on: Archipelago, Northern Islands", hl)
+        self.assertIn("🎯 Nuclear Escalation: time to lose instant detection removed (was 10 s)", hl)
+        self.assertIn("🔇 Eastern Europe Infcon: airfield sounds disabled (×33)", hl)
+        # an unbalanced edit is not a move
+        out = {"Missions": ["static_units: 4 file(s) edited (+2542/−12 lines) — maps: Archipelago"]}
+        self.assertFalse([h for h in self._hl(out) if "probably moved" in h])
+
+    def test_ir_seekers_and_aerodynamic_centre(self):
+        out = {f"Weapon: ir{i}": ["rangeBand2: 9000 → 9500 (+6%)", "gateWidth: 0.25 → 0.65 (+160%)"] for i in range(6)}
+        line = [h for h in self._hl(out) if h.startswith("🚀")][0]
+        self.assertIn("rangeBand2: 9000 → 9500 (+6%); gateWidth: 0.25 → 0.65 (+160%)", line)
+        fm = {"F-35A": ["Arm: [3.4, 0.1, 0] → [2.7, 0.1, 0]", "Arm: [-3.5, 0.6, 0] → [-3.9, 0.6, 0]",
+                        "MachMax6: 0.9 → 1.2 (+33%)", "MultMachMax6: -0.2 → -0.3 (-50%)"]}
+        self.assertIn("✈️ Flight model: F-35A: wing geometry, aerodynamic centre (Mach)", self._hl(fm))
+
+    def test_translations(self):
+        for lang in ("fr", "it", "es", "de", "ru"):
+            for line in ("🚙 Max speed changed (gear ratios): A — forward ≈ +16.5%, reverse ≈ +66.7%",
+                         "🛰️ GNSS launching disabled: A", "👁️ Visual detection changed: base range for a 0 m target 1 → 2 m",
+                         "🛡️ Chaff added to the countermeasure launchers of A", "🎨 New decal: A",
+                         "🎯 Mission objects probably moved on: A", "🎯 B: time to lose instant detection removed (was 10 s)",
+                         "🔇 B: airfield sounds disabled (×3)"):
+                done = wt.localize_highlight(line, lang)
+                self.assertNotEqual(done, line, f"{lang}: {line}")
+                self.assertNotRegex(done[2:], r"\b(GNSS launching|Visual detection|countermeasure launchers|New decal|Mission objects|airfield sounds|instant detection|Max speed)\b", f"{lang}: {done}")
+
+
 class MissionsAndFeatures(unittest.TestCase):
     def _hl(self, out, icon):
         return [h for h in wt.build_highlights([], {}, {}, {}, [], {}, out) if h.startswith(icon)]
