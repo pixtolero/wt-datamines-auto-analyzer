@@ -71,6 +71,7 @@ import tempfile
 import threading
 import time
 from datetime import datetime, timezone
+from dataclasses import dataclass, field
 from pathlib import Path
 
 import requests
@@ -786,7 +787,7 @@ def progress(frac: float, key: str = "", **kw) -> None:
     if cb:
         try:
             cb(max(0.0, min(1.0, frac)), key, kw)
-        except Exception:
+        except (TypeError, ValueError, AttributeError):
             pass
 
 
@@ -990,7 +991,7 @@ def fill_missing_patches(files: list, sha: str, parent_sha: str | None) -> int:
             for fut in jobs:
                 try:
                     fut.result()
-                except Exception:
+                except (requests.RequestException, OSError, ValueError):
                     pass
                 fetched += 1
                 if fetched % 10 == 0:
@@ -3367,51 +3368,344 @@ def skin_unlock_notes(files: list) -> dict:
     return {k: [(a, b) for a, b in v] for k, v in out.items()}
 
 
-def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
-                     unlock_ids: dict, out: dict, img_out: list | None = None,
-                     sound_lines: list | None = None, new_names: set | None = None) -> list:
-    """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
-    events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
-    Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
+def _parse_float_list(s: str) -> list | None:
+    """Parse a comma-separated list of floats like '-10, 0, 1' -> [-10.0, 0.0, 1.0]. Returns None on failure."""
+    try:
+        return [float(x.strip()) for x in s.split(",")]
+    except ValueError:
+        return None
+
+
+def _hl_vehicle_systems(out: dict, veh_skip: tuple) -> list:
+    """Gearbox ratios, GNSS launching, visual detection and chaff highlights from the detail notes."""
     hl: list = []
-    ph = lambda e: "{{" + e + "}}"
-    more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
-    shop = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/shop.blkx")), "")
-    tags = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/unittags.blkx")), "")
+    # Gearbox ratios: the top speed follows them (a lower forward ratio = faster, a lower reverse ratio = slower)
+    gears: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(veh_skip) or subj.startswith("__"):
+            continue
+        for n_ in notes:
+            m_ = re.match(r"^ratio: \[([-\d.,\s]+)\] → \[([-\d.,\s]+)\]$", n_)
+            if not m_:
+                continue
+            a_ = _parse_float_list(m_.group(1))
+            b_ = _parse_float_list(m_.group(2))
+            if a_ is None or b_ is None:
+                continue
+            # Expected structure: [reverse, neutral, ..., forward] with reverse < 0, neutral = 0, forward > 0
+            if len(a_) >= 3 and len(b_) >= 3 and a_[0] < 0 and b_[0] < 0 and a_[1] == 0 == b_[1] and a_[-1] > 0 and b_[-1] > 0:
+                fwd = (a_[-1] / b_[-1] - 1) * 100
+                rev = (a_[0] / b_[0] - 1) * 100
+                if abs(fwd) >= 0.5 or abs(rev) >= 0.5:
+                    gears.setdefault(f"forward ≈ {fwd:+.1f}%, reverse ≈ {rev:+.1f}%", []).extend(
+                        x.strip("▄◄ ") for x in subj.split(", "))
+            break
+    if gears:
+        hl.append("🚙 Max speed changed (gear ratios): " + "; ".join(
+            f"{', '.join(list(dict.fromkeys(v))[:6])} — {k}" for k, v in gears.items()))
+    # GNSS launching switched off / on for missiles
+    gnss: dict = {"disabled": [], "enabled": []}
+    for subj, notes in out.items():
+        if not subj.startswith("Weapon: "):
+            continue
+        for n_ in notes:
+            m_ = re.match(r"^(?:added gnss: (true|false)|gnss: (?:true|false) → (true|false))\b", n_)
+            if m_:
+                val_ = m_.group(1) or m_.group(2)
+                gnss["enabled" if val_ == "true" else "disabled"].extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
+    for what_, names_ in gnss.items():
+        if names_:
+            hl.append(f"🛰️ GNSS launching {what_}: {_hl_wnames(names_)}")
+    # Visual detection (how far targets are seen): base range, range per metre of size, below-horizon multiplier
+    vis, below = [], {"old": [], "new": []}
+    for n_ in out.get("Game parameters (gameparams.blkx)", []):
+        m_ = re.match(r"^visualDetectDistanceFor0mBboxDiagTarget: ([\d.]+) → ([\d.]+)(?: \(([^)]+)\))?", n_)
+        if m_:
+            vis.append(f"base range for a 0 m target {m_.group(1)} → {m_.group(2)} m" + (f" ({m_.group(3)})" if m_.group(3) else ""))
+        m_ = re.match(r"^visualDetectDistanceCoefficientFor1mBboxDiagTarget: ([\d.]+) → ([\d.]+)(?: \(([^)]+)\))?", n_)
+        if m_:
+            vis.append(f"range per metre of target size {m_.group(1)} → {m_.group(2)} m" + (f" ({m_.group(3)})" if m_.group(3) else ""))
+        m_ = re.match(r"^belowHorizonDetectionMultiplier: \[[^,\]]+, ([\d.]+)\] → \[[^,\]]+, ([\d.]+)\]", n_)
+        if m_:
+            below["old"].append(m_.group(1))
+            below["new"].append(m_.group(2))
+    if below["old"]:
+        olds_, news_ = list(dict.fromkeys(below["old"])), list(dict.fromkeys(below["new"]))
+        vis.append(f"below-horizon multiplier {' / '.join(olds_)} → {' / '.join(news_)}")
+    if vis:
+        hl.append("👁️ Visual detection changed: " + ", ".join(vis))
+    # Chaff added to / removed from the countermeasure launchers of a vehicle
+    chaff: dict = {"added": [], "removed": []}
+    for subj, notes in out.items():
+        if subj.startswith(veh_skip) or subj.startswith("__"):
+            continue
+        for n_ in notes:
+            m_ = re.match(r"^blk: \S*countermeasure\S*?(_with_chaff)?\.blk → \S*countermeasure\S*?(_with_chaff)?\.blk$", n_)
+            if m_ and bool(m_.group(1)) != bool(m_.group(2)):
+                chaff["added" if m_.group(2) else "removed"].extend(x.strip("▄◄ ") for x in subj.split(", "))
+    for what_, names_ in chaff.items():
+        if names_:
+            hl.append(f"🛡️ Chaff {'added to' if what_ == 'added' else 'removed from'} the countermeasure launchers of "
+                      + ", ".join(list(dict.fromkeys(names_))[:8]))
+    return hl
 
-    inf_set = {m.group(2) for f in files if f.get("status") == "added"
-               for m in [_UNIT_FILE_RE.search(f["path"])] if m and m.group(1) in _NOT_VEHICLE_DIRS}
-    inf_new = {k: v for k, v in new_v.items() if k in inf_set}             # infantry: own line, not a vehicle
-    new_all, new_v = new_v, {k: v for k, v in new_v.items() if k not in inf_set}
-    events: dict = {}
-    new_lines: list = []
-    for ent, (cc, facts) in new_v.items():
-        bits = [x for x in facts if x.startswith("tier ")]
-        bits += ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
-        bits += [x for x in facts if x.startswith("premium:")]
-        shop_a = _added_block_attrs(shop, ent, ("event", "gift"))
-        if shop_a.get("event"):
-            bits.append(f"event {shop_a['event']}")
-            events.setdefault(shop_a["event"], []).append(ent)
-        rel = _added_block_attrs(tags, ent, ("releaseDate",)).get("releaseDate")
-        if rel:
-            bits.append("release " + rel[:10])
-        new_lines.append(((" — " + " · ".join(bits) if bits else "") + "\0" + ent[:8], ph(ent) + (f" [{cc}]" if cc else "")))
-    by_bits: dict = {}                                       # same facts and same id family (f_16c_block_50_*): one line
-    for tail_, who_ in new_lines:
-        by_bits.setdefault(tail_, []).append(who_)
-    by_bits = {k.split("\0")[0] + "\0" * i: v for i, (k, v) in enumerate(by_bits.items())}
-    for tail_, who in by_bits.items():                       # several variants with the same facts share one line
-        if len(who) >= 3:
-            hl.append("🆕 " + ", ".join(who) + tail_.rstrip("\0"))
+
+def _hl_sensors_techtree(out: dict) -> list:
+    """Sensor changes and tech tree highlights from the detail notes."""
+    hl: list = []
+    sens_n, sens_ids, band_n = 0, [], 0
+    for subj, notes in out.items():
+        names = [x for x in subj.split(", ") if x.startswith("Sensor: ")]
+        mc = re.match(r"^(\d+) sensors with the same change", subj)
+        if not (names or mc):
+            continue
+        n_s = len(names) or int(mc.group(1))
+        lists = [n_ for n_ in notes if re.match(r"^added \d+ list entr(y|ies): ", n_)]
+        if lists:
+            sens_n += n_s
+            for n_ in lists:
+                sens_ids += [x for x in n_.split(": ", 1)[1].split("; ") if x not in sens_ids]
+        if any(re.match(r"^added band\d+: true", n_) for n_ in notes):
+            band_n += n_s
+    chg: dict = {}                                           # sensors whose parameters changed, same change grouped
+    for subj, notes in out.items():
+        names = [x.replace("Sensor: ", "") for x in subj.split(", ") if x.startswith("Sensor: ")]
+        if re.match(r"^\d+ sensors", subj):                      # "29 sensors with the same change": the list is in a note
+            names = [x.replace("Sensor: ", "") for n_ in notes if n_.startswith("applies to: ")
+                     for x in n_.split(": ", 1)[1].split(", ")]
+        if not names or (len(names) > 12 and not re.match(r"^\d+ sensors", subj)):
+            continue
+        for n_ in notes:
+            if re.match(r"^(elevation\w*|azimuth\w*|range\w*|matchSector|limits?\w*|\w*Range)\b", n_) and "→" in n_ \
+                    and not n_.startswith("added "):
+                chg.setdefault(n_[:70], []).extend(names)
+    if chg:
+        hl.append("📡 Sensors changed: " + "; ".join(
+            (f"{len(set(v))} sensors ({', '.join(list(dict.fromkeys(v))[:3])}, +{len(set(v)) - 3})" if len(set(v)) > 5
+             else ", ".join(list(dict.fromkeys(v))[:4])) + f": {k}" for k, v in list(chg.items())[:6]))
+    if sens_n or band_n:
+        bits = []
+        if sens_n:
+            bits.append(f"{sens_n} sensors list {', '.join(dict.fromkeys(sens_ids[:4]))} in their detection lists")
+        if band_n:
+            bits.append(f"a band enabled on {band_n} sensors")
+        hl.append("📡 Sensors: " + "; ".join(bits))
+    reqs = out.get("Tech tree requirements", [])
+    if reqs:
+        shown = "; ".join(reqs[:10]) + (f" (+{len(reqs) - 10})" if len(reqs) > 10 else "")
+        hl.append("🌳 Tech tree requirements (vehicles to buy before the next tier unlocks): " + shown)
+    # Tech tree: tier moves ("rank: 3 → 5"), same move grouped
+    tiers: dict = {}
+    for subj, notes in out.items():
+        for n in notes:
+            m = re.match(r"^rank: (\d+) → (\d+)$", n)
+            if m:
+                tiers.setdefault((int(m.group(1)), int(m.group(2))), []).append(subj)
+    for (a, b), subs in tiers.items():
+        hl.append(f"🌳 Tech tree: {', '.join(dict.fromkeys(subs))}: tier {ROMAN.get(a, a)} → {ROMAN.get(b, b)}")
+    return hl
+
+
+def _hl_loadouts(out: dict) -> list:
+    """Loadout changes and new/removed loadouts/weapons highlights from the detail notes."""
+    hl: list = []
+    lo: dict = {}
+    for subj, notes in out.items():
+        for n in notes:
+            if n.startswith("loadout changes — "):
+                segs = [x for x in n[len("loadout changes — "):].split("; ") if x.startswith("loadout")]
+                m = re.match(r"^loadouts?: (.*?)(?: \(\+(\d+)\))?$", segs[0]) if segs else None
+                cnt = len(m.group(1).split(", ")) + int(m.group(2) or 0) if m else 0
+                key = f"{cnt} loadout{'s' if cnt != 1 else ''} changed" if cnt else "weapons / pylons changed"
+                lo.setdefault(key, []).extend(x.strip("▄◄ ") for x in subj.split(", "))
+    if lo:
+        items = [f"{', '.join(list(dict.fromkeys(v))[:6])}: {k}" for k, v in list(lo.items())[:6]]
+        hl.append("🧰 Loadout changes: " + "; ".join(items) + (f" (+{len(lo) - 6} more)" if len(lo) > 6 else ""))
+    # New / removed loadouts (weapon presets) and new weapons
+    for pre, label in (("Weapon preset: ", "loadout"), ("Weapon: ", "weapon")):
+        for verb, mark in (("added file", "New"), ("removed file", "Removed")):
+            ids = []
+            for subj, notes in out.items():
+                if subj.startswith(pre) and any(n.startswith(verb) for n in notes):
+                    ids += [re.sub(r"^" + pre, "", x.strip()) for x in subj.split(", ")]
+            if ids:
+                ids = [i for i in dict.fromkeys(ids) if "adapter" not in i]
+                irm = [i for i in ids if i.startswith("ir_reduce_multipliers")]
+                if irm and label == "weapon":
+                    hl.append(f"🛩️ IR brightness multipliers {'added' if mark == 'New' else 'removed'} for {len(irm)} helicopters / aircraft")
+                    ids = [i for i in ids if i not in irm]
+                if not ids:
+                    continue
+                shown = ", ".join(("{{w:%s}}" % i) if label == "weapon" else i for i in ids[:10])
+                hl.append(f"🧰 {mark} {label}{'s' if len(ids) > 1 else ''}: {shown}" + (f" (+{len(ids) - 10})" if len(ids) > 10 else ""))
+    return hl
+
+
+def _hl_missions(out: dict) -> list:
+    """Mission-related highlights from the detail notes."""
+    hl: list = []
+    mis: dict = {}
+    for n_ in out.get("Missions", []):
+        name, sep, rest = n_.partition(": ")
+        if sep:
+            mis.setdefault(name, []).append(rest)
+    peri = [k for k, v in mis.items() for r in v if '"spawnAtPeriscopeDepth": true' in r and r.startswith("+")]
+    peri = [x for k in peri for x in k.split(", ")]
+    if peri:
+        hl.append("🎯 Submarines spawn at periscope depth: " + ", ".join(
+            re.sub(r"_(battle|nbttl|nconq)$", "", x).replace("_", " ").title() for x in dict.fromkeys(peri)))
+    sub_sw = [x for k, v in mis.items() for r in v if '- "is_subs_play"' in r for x in k.split(", ")]
+    sub_sw += [k for k, v in mis.items() if any(r.startswith("removed switch is_subs_play") for r in v)]
+    if sub_sw:
+        hl.append("🎯 Submarine switch (is_subs_play) removed from the missions: " + ", ".join(
+            re.sub(r"_n2m$", "", x).replace("_", " ").title() for x in dict.fromkeys(sub_sw)))
+    for k, v in mis.items():
+        rem = [r for r in v if r.startswith("removed target")]
+        oth = [r for r in v if r.startswith("added ") and "→" not in r][:3]
+        if len(rem) >= 2 or (rem and oth):
+            hl.append(f"🎯 {k.replace('_', ' ').title()}: {len(rem)} targets removed" + (f"; {'; '.join(oth)}" if oth else ""))
+    areas: dict = {}                                         # capture / spawn areas renamed (and moved) in a mission
+    for k, v in mis.items():
+        kinds = [re.sub(r"^area_|\d+$", "", m.group(1)).strip("_").replace("_", " ") for r in v
+                 for m in [re.match(r"^\{\{(area_\w+)\}\} → \{\{(area_\w+)\}\}$", r)] if m]
+        if len(kinds) >= 3:
+            a = areas.setdefault(k.replace("_mirror", ""), [0, set()])
+            a[0] = max(a[0], len(kinds))
+            a[1].update(kinds)
+    for k, (n_a, kinds) in areas.items():
+        title = re.sub(r"^air_", "", k).replace("_", " ").title().replace(" Tdm", " TDM")
+        hl.append(f"🎯 Mission areas: {title}: {n_a} areas renamed / repositioned ({', '.join(sorted(kinds))})")
+    sub_sp = [(m.group(1), m.group(2)) for r in (out.get("Missions") or [])
+              for m in [re.match(r"^(\w+): submarine spawns removed \((\d+) spawn blocks\)", r)] if m]
+    if sub_sp:
+        hl.append("🎯 Submarine spawns removed from: " + ", ".join(k.replace("_", " ").title() for k, _ in sub_sp))
+    for r in (out.get("Missions") or []):
+        m_ = re.match(r"^(\w+): added (\d+) list entries: t1_player(\d+) … t2_player(\d+)", r)
+        if m_:
+            hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: player slots raised to {m_.group(4)} per team")
+    if any(n_.startswith("added nuclear_sound_alarm") for k_, v_ in out.items() if k_.startswith("Entity templates: nuclear") for n_ in v_):
+        hl.append("🎯 Nuclear Escalation: nuclear alarm sound added")
+    airf = [m.group(1) for r in (out.get("Missions") or []) for m in [re.match(r"^(\w+): .*— airfields$", r)] if m]
+    if len(airf) >= 5:
+        hl.append(f"🎯 Airfield settings edited on {len(airf)} maps")
+    return hl
+
+
+def _hl_weapons_rebalanced(out: dict) -> list:
+    """Weapons whose behaviour changed, grouped by identical change."""
+    hl: list = []
+    wkey = re.compile(r"^(lockMode|rangeBand\d|rangeMax|rangeMin|launchAngleMax|timeToGain\d|timeTableCorrection|"
+                      r"time|timeFire|speed|mass|maxDistance|reloadTime|bulletCount|dragCx|endSpeed|minDist|recoilMultiplier|shotFreq|gateWidth)\b")
+    wgroups: dict = {}
+    for subj, notes in out.items():
+        if not subj.startswith("Weapon: "):
+            continue
+        keep = [n for n in notes if wkey.match(n.split(" ", 1)[0].rstrip(":")) or wkey.match(n.split(" ", 2)[1] if n.startswith("added ") else "")]
+        keep += [f"reworked ({m.group(1)} lines)" for n in notes for m in [re.match(r"^large change: (\+\d+/−\d+) lines", n)] if m]
+        keep = [n for n in keep if not n.startswith(("added backGroundFactor",))]
+        tab = [n for n in keep if re.match(r"^(added )?(rangeMin|rangeMax|timeMax)\b", n) and re.search(r"\[[^\]]*,[^\]]*,[^\]]*,", n)]
+        if len(tab) >= 2:                                    # arrays of numbers say nothing: one word instead
+            keep = [n for n in keep if n not in tab] + ["range tables reworked"]
+        keep = keep[:4]
+        if keep:
+            wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
+    if wgroups:
+        items = [f"{_hl_wnames(names)}: {changes}" for changes, names in wgroups.items()]
+        hl.append("🚀 Weapons rebalanced: " + "; ".join(items[:12]))
+    return hl
+
+
+def _hl_modifications(out: dict) -> list:
+    """Modification tree changes per vehicle (removed / added / reworked)."""
+    hl: list = []
+    mod_groups: dict = {}
+    for subj, notes in out.items():
+        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
+            continue
+        rem, add = {}, {}
+        for n in notes:
+            m = re.match(r"^(removed|added) (\w+):.*(?:tier|prevModification|reqModification|modClass).*$", n)
+            if m and not m.group(2) in ("node", "preset", "emitter"):
+                (rem if m.group(1) == "removed" else add)[m.group(2)] = n
+        if not (rem or add):
+            continue
+        reworked = [k for k in rem if k in add]
+        gone = [k for k in rem if k not in add]
+        new = [k for k in add if k not in rem]
+        bits = []
+        if gone:
+            bits.append("removed: " + ", ".join("{{m:" + k + "}}" for k in gone[:8]))
+        if new:
+            bits.append("added: " + ", ".join("{{m:" + k + "}}" for k in new[:8]))
+        if reworked:
+            bits.append("requirements changed: " + ", ".join("{{m:" + k + "}}" for k in reworked[:8]))
+        if len(rem) + len(add) >= 2 or new:
+            mod_groups.setdefault("; ".join(bits), []).append(subj.lstrip("▄◄► "))
+    for bits_txt, subjects in mod_groups.items():
+        hl.append(f"🔧 {', '.join(subjects)}: modifications — {bits_txt}")
+    return hl
+
+
+def _hl_skins(files: list, ph) -> list:
+    """New camouflages / skins highlights."""
+    hl: list = []
+    all_skins = skin_unlock_notes(files)
+    if len(all_skins) >= 6:                                  # a skin pack for many vehicles: one line per price
+        by_tail: dict = {}
+        fam: dict = {}                                       # same aircraft under several nations (us_f_35a, uk_f_35a…)
+        for unit, skins in all_skins.items():
+            stem = unit.rsplit("_", 1)[0] if unit.count("_") >= 2 else unit
+            fam.setdefault(stem if re.search(r"\d", stem) else unit, []).append(unit)
+        merged = {}
+        for units_ in fam.values():
+            allsk = [x for u in units_ for x in all_skins[u]]
+            merged[units_[0]] = (allsk, len(units_))
+        for unit, (skins, nvar) in merged.items():
+            costs = {c for _, c in skins if c is not None}
+            c0 = next(iter(costs)) if len(costs) == 1 else None
+            tail = ("" if c0 is None and costs else " — free" if c0 == 0 else " — not sold for GE" if c0 is not None and c0 < 0
+                    else f" — {c0} GE each" if c0 else "")
+            by_tail.setdefault(tail, []).append(f"{ph(unit)} ×{len(skins)}" + (f" ({nvar} variants)" if nvar > 1 else ""))
+        for tail, units in by_tail.items():
+            hl.append(f"🎨 New camouflages for {len(units)} vehicle{'s' if len(units) > 1 else ''}: " + ", ".join(units) + tail)
+        all_skins = {}
+    for unit, skins in all_skins.items():
+        costs = {c for _, c in skins if c is not None}
+        if len(costs) == 1:                                  # one price for all: say it once
+            c0 = next(iter(costs))
+            names = ", ".join(sk for sk, _ in skins)
+            tail = " — free" if c0 == 0 else " — not sold for GE" if c0 < 0 else f" — {c0} GE each"
         else:
-            hl.extend("🆕 " + w_ + tail_.rstrip("\0") for w_ in who)
-    for ent, (cc, facts) in inf_new.items():
-        tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
-        hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
-    if gone_v:
-        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in gone_v))
+            names, tail = ", ".join(sk if c is None else f"{sk} ({c} GE)" for sk, c in skins), ""
+        hl.append(f"🎨 {len(skins)} new camouflage{'s' if len(skins) > 1 else ''} for {ph(unit)}: {names}{tail}")
+    return hl
 
+
+def _hl_sounds(files: list, sound_lines: list | None) -> list:
+    """Sound change highlights, grouped by identical change per file."""
+    hl: list = []
+    snd = list(sound_lines if sound_lines is not None else sound_notes(files))
+    per_file: dict = {}
+    rest = []
+    for l_ in snd:
+        m_ = re.match(r"^🔊 Sound changed in (\S+): (.*)$", l_)
+        if m_:
+            per_file.setdefault(m_.group(1), []).append(m_.group(2))
+        else:
+            rest.append(l_)
+    same: dict = {}
+    for f_, chg_ in per_file.items():
+        same.setdefault("; ".join(dict.fromkeys(chg_)), []).append(f_)
+    for chg_, fl in same.items():
+        names_ = ", ".join(x.replace(".blkx", "") for x in fl[:6]) + (f" (+{len(fl) - 6})" if len(fl) > 6 else "")
+        hl.append(f"🔊 Sound changed in {names_}: " + chg_[:300])
+    hl.extend(rest)
+    return hl
+
+
+def _hl_br_changes(br_rep: dict, new_v: dict, ph) -> list:
+    """BR mode changes and BR penalties highlights."""
+    hl: list = []
     by_ent: dict = {}
     for label, items in (br_rep.get("modes") or {}).items():
         for e, o, n in items:
@@ -3430,7 +3724,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                        else f"+{o / 3:.1f} → +{n / 3:.1f}")
                 pen.setdefault(("{{m:" + mod + "}}", txt), []).append(ph(e))
         hl.append("📈 BR penalties: " + "; ".join(f"{m} {t} ({', '.join(dict.fromkeys(v))})" for (m, t), v in pen.items()))
+    return hl
 
+
+def _hl_events_unlocks(lang_items: list, events: dict, unlock_ids: dict, ph) -> list:
+    """Event and unlock highlights (decals, titles, medals, profile frames, trophies)."""
+    hl: list = []
     ev_txt = [n for base, key, o, n in lang_items
               if base == "special_events.csv" and o is None and n and not _HL_DESC_RE.search(key)]
     for ev, ids in events.items():
@@ -3456,7 +3755,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             by_type.setdefault(typ, []).append(ident)
     for typ, ids in by_type.items():
         hl.append(f"{_HL_LANG[_HL_UNLOCK_TYPE[typ]][0]} {len(ids)} new {typ} unlock(s): " + ", ".join(ids))
+    return hl
 
+
+def _hl_images(files: list, ph, img_out: list | None) -> tuple:
+    """Image highlights (profile frames, decals, vehicle art). Returns (hl_lines, art_dict)."""
+    hl: list = []
     added = [f["path"] for f in files if f.get("status") == "added" and _IMG_EXT_RE.search(f["path"])]
     frames = [re.sub(r"^frame_", "", Path(p).stem) for p in added if "/avatar_frames/" in p]
     decal_imgs = [p for p in added if re.search(r"/decals?/", p)]
@@ -3513,7 +3817,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         for p_ in decal_imgs:
             if shown.search(p_):
                 img_out.append(f"decal {Path(p_).stem}|{p_}")
-    # Economy summary: how many vehicles, and which way each price moved
+    return hl, art
+
+
+def _hl_economy(out: dict) -> list:
+    """Economy summary: how many vehicles changed and which way prices moved."""
+    hl: list = []
     trend: dict = {}
     big: list = []
     n_econ = 0
@@ -3535,52 +3844,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             bits.append(f"{lab}: {up}↑ {down}↓ (avg {sum(ch) / len(ch):+.1f}%)")
         top = "; ".join(f"{sj}: {lab} {a} → {b} ({pc:+.0f}%)" for _, sj, lab, a, b, pc in sorted(big, reverse=True)[:3])
         hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]) + (f" — biggest: {top}" if top else ""))
-    # Missions: group the readable changes per mission
-    mis: dict = {}
-    for n_ in out.get("Missions", []):
-        name, sep, rest = n_.partition(": ")
-        if sep:
-            mis.setdefault(name, []).append(rest)
-    peri = [k for k, v in mis.items() for r in v if '"spawnAtPeriscopeDepth": true' in r and r.startswith("+")]
-    peri = [x for k in peri for x in k.split(", ")]
-    if peri:
-        hl.append("🎯 Submarines spawn at periscope depth: " + ", ".join(
-            re.sub(r"_(battle|nbttl|nconq)$", "", x).replace("_", " ").title() for x in dict.fromkeys(peri)))
-    sub_sw = [x for k, v in mis.items() for r in v if '- "is_subs_play"' in r for x in k.split(", ")]
-    sub_sw += [k for k, v in mis.items() if any(r.startswith("removed switch is_subs_play") for r in v)]
-    if sub_sw:
-        hl.append("🎯 Submarine switch (is_subs_play) removed from the missions: " + ", ".join(
-            re.sub(r"_n2m$", "", x).replace("_", " ").title() for x in dict.fromkeys(sub_sw)))
-    for k, v in mis.items():
-        rem = [r for r in v if r.startswith("removed target")]
-        oth = [r for r in v if r.startswith("added ") and "→" not in r][:3]
-        if len(rem) >= 2 or (rem and oth):
-            hl.append(f"🎯 {k.replace('_', ' ').title()}: {len(rem)} targets removed" + (f"; {'; '.join(oth)}" if oth else ""))
-    areas: dict = {}                                         # capture / spawn areas renamed (and moved) in a mission
-    for k, v in mis.items():
-        kinds = [re.sub(r"^area_|\d+$", "", m.group(1)).strip("_").replace("_", " ") for r in v
-                 for m in [re.match(r"^\{\{(area_\w+)\}\} → \{\{(area_\w+)\}\}$", r)] if m]
-        if len(kinds) >= 3:
-            a = areas.setdefault(k.replace("_mirror", ""), [0, set()])
-            a[0] = max(a[0], len(kinds))
-            a[1].update(kinds)
-    for k, (n_a, kinds) in areas.items():
-        title = re.sub(r"^air_", "", k).replace("_", " ").title().replace(" Tdm", " TDM")
-        hl.append(f"🎯 Mission areas: {title}: {n_a} areas renamed / repositioned ({', '.join(sorted(kinds))})")
-    sub_sp = [(m.group(1), m.group(2)) for r in (out.get("Missions") or [])
-              for m in [re.match(r"^(\w+): submarine spawns removed \((\d+) spawn blocks\)", r)] if m]
-    if sub_sp:
-        hl.append("🎯 Submarine spawns removed from: " + ", ".join(k.replace("_", " ").title() for k, _ in sub_sp))
-    for r in (out.get("Missions") or []):
-        m_ = re.match(r"^(\w+): added (\d+) list entries: t1_player(\d+) … t2_player(\d+)", r)
-        if m_:
-            hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: player slots raised to {m_.group(4)} per team")
-    if any(n_.startswith("added nuclear_sound_alarm") for k_, v_ in out.items() if k_.startswith("Entity templates: nuclear") for n_ in v_):
-        hl.append("🎯 Nuclear Escalation: nuclear alarm sound added")
-    airf = [m.group(1) for r in (out.get("Missions") or []) for m in [re.match(r"^(\w+): .*— airfields$", r)] if m]
-    if len(airf) >= 5:
-        hl.append(f"🎯 Airfield settings edited on {len(airf)} maps")
-    # Aircraft features (arrestor hook, chutes, bay doors…) from the flight / damage model flags
+    return hl
+
+
+def _hl_vehicle_features(out: dict, new_v: dict, new_names: set | None, veh_skip: tuple) -> list:
+    """Aircraft features, reworked vehicles, anti-air targeting, flight model, active protection, naval."""
+    hl: list = []
     feat: dict = {}
     for subj, notes in out.items():
         if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Missions")) or subj.startswith("__"):
@@ -3638,7 +3907,6 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             n_aa += int(m_.group(1)) if m_ else len([x for x in subj.split(", ") if x.strip()])
     if n_aa >= 5:
         hl.append(f"🎯 Anti-air targeting added to the guns of {n_aa} ground vehicles / units")
-    veh_skip = ("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")
     # Flight model: wing geometry, drag / lift coefficients, fuel tanks
     fm_cats = (("wing geometry", r"^(wingspan|SweptAngle|(Left|Right)(Mid|Out|In)\b|Arm\b|WingArea)"),
                ("aerodynamic centre (Mach)", r"^(MachMax\d+|MultMachMax\d+)"),
@@ -3676,155 +3944,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         hl.append("🛡️ Active protection added: " + "; ".join(f"{', '.join(dict.fromkeys(v))} ({k})" for k, v in aps.items()))
     if nav:
         hl.append("🚢 Naval features: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in nav.items()))
-    # Gearbox ratios: the top speed follows them (a lower forward ratio = faster, a lower reverse ratio = slower)
-    gears: dict = {}
-    for subj, notes in out.items():
-        if subj.startswith(veh_skip) or subj.startswith("__"):
-            continue
-        for n_ in notes:
-            m_ = re.match(r"^ratio: \[([-\d.,\s]+)\] → \[([-\d.,\s]+)\]$", n_)
-            if not m_:
-                continue
-            try:
-                a_ = [float(x) for x in m_.group(1).split(",")]
-                b_ = [float(x) for x in m_.group(2).split(",")]
-            except ValueError:
-                continue
-            if len(a_) >= 3 and len(b_) >= 3 and a_[0] < 0 and b_[0] < 0 and a_[1] == 0 == b_[1] and a_[-1] > 0 and b_[-1] > 0:
-                fwd = (a_[-1] / b_[-1] - 1) * 100
-                rev = (a_[0] / b_[0] - 1) * 100
-                if abs(fwd) >= 0.5 or abs(rev) >= 0.5:
-                    gears.setdefault(f"forward ≈ {fwd:+.1f}%, reverse ≈ {rev:+.1f}%", []).extend(
-                        x.strip("▄◄ ") for x in subj.split(", "))
-            break
-    if gears:
-        hl.append("🚙 Max speed changed (gear ratios): " + "; ".join(
-            f"{', '.join(list(dict.fromkeys(v))[:6])} — {k}" for k, v in gears.items()))
-    # GNSS launching switched off / on for missiles
-    gnss: dict = {"disabled": [], "enabled": []}
-    for subj, notes in out.items():
-        if not subj.startswith("Weapon: "):
-            continue
-        for n_ in notes:
-            m_ = re.match(r"^(?:added gnss: (true|false)|gnss: (?:true|false) → (true|false))\b", n_)
-            if m_:
-                val_ = m_.group(1) or m_.group(2)
-                gnss["enabled" if val_ == "true" else "disabled"].extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
-    for what_, names_ in gnss.items():
-        if names_:
-            hl.append(f"🛰️ GNSS launching {what_}: {_hl_wnames(names_)}")
-    # Visual detection (how far targets are seen): base range, range per metre of size, below-horizon multiplier
-    vis, below = [], {"old": [], "new": []}
-    for n_ in out.get("Game parameters (gameparams.blkx)", []):
-        m_ = re.match(r"^visualDetectDistanceFor0mBboxDiagTarget: ([\d.]+) → ([\d.]+)(?: \(([^)]+)\))?", n_)
-        if m_:
-            vis.append(f"base range for a 0 m target {m_.group(1)} → {m_.group(2)} m" + (f" ({m_.group(3)})" if m_.group(3) else ""))
-        m_ = re.match(r"^visualDetectDistanceCoefficientFor1mBboxDiagTarget: ([\d.]+) → ([\d.]+)(?: \(([^)]+)\))?", n_)
-        if m_:
-            vis.append(f"range per metre of target size {m_.group(1)} → {m_.group(2)} m" + (f" ({m_.group(3)})" if m_.group(3) else ""))
-        m_ = re.match(r"^belowHorizonDetectionMultiplier: \[[^,\]]+, ([\d.]+)\] → \[[^,\]]+, ([\d.]+)\]", n_)
-        if m_:
-            below["old"].append(m_.group(1))
-            below["new"].append(m_.group(2))
-    if below["old"]:
-        olds_, news_ = list(dict.fromkeys(below["old"])), list(dict.fromkeys(below["new"]))
-        vis.append(f"below-horizon multiplier {' / '.join(olds_)} → {' / '.join(news_)}")
-    if vis:
-        hl.append("👁️ Visual detection changed: " + ", ".join(vis))
-    # Chaff added to / removed from the countermeasure launchers of a vehicle
-    chaff: dict = {"added": [], "removed": []}
-    for subj, notes in out.items():
-        if subj.startswith(veh_skip) or subj.startswith("__"):
-            continue
-        for n_ in notes:
-            m_ = re.match(r"^blk: \S*countermeasure\S*?(_with_chaff)?\.blk → \S*countermeasure\S*?(_with_chaff)?\.blk$", n_)
-            if m_ and bool(m_.group(1)) != bool(m_.group(2)):
-                chaff["added" if m_.group(2) else "removed"].extend(x.strip("▄◄ ") for x in subj.split(", "))
-    for what_, names_ in chaff.items():
-        if names_:
-            hl.append(f"🛡️ Chaff {'added to' if what_ == 'added' else 'removed from'} the countermeasure launchers of "
-                      + ", ".join(list(dict.fromkeys(names_))[:8]))
-    # Sensors: new entries in the detection lists, newly enabled bands
-    sens_n, sens_ids, band_n = 0, [], 0
-    for subj, notes in out.items():
-        names = [x for x in subj.split(", ") if x.startswith("Sensor: ")]
-        mc = re.match(r"^(\d+) sensors with the same change", subj)
-        if not (names or mc):
-            continue
-        n_s = len(names) or int(mc.group(1))
-        lists = [n_ for n_ in notes if re.match(r"^added \d+ list entr(y|ies): ", n_)]
-        if lists:
-            sens_n += n_s
-            for n_ in lists:
-                sens_ids += [x for x in n_.split(": ", 1)[1].split("; ") if x not in sens_ids]
-        if any(re.match(r"^added band\d+: true", n_) for n_ in notes):
-            band_n += n_s
-    chg: dict = {}                                           # sensors whose parameters changed, same change grouped
-    for subj, notes in out.items():
-        names = [x.replace("Sensor: ", "") for x in subj.split(", ") if x.startswith("Sensor: ")]
-        if re.match(r"^\d+ sensors", subj):                      # "29 sensors with the same change": the list is in a note
-            names = [x.replace("Sensor: ", "") for n_ in notes if n_.startswith("applies to: ")
-                     for x in n_.split(": ", 1)[1].split(", ")]
-        if not names or (len(names) > 12 and not re.match(r"^\d+ sensors", subj)):
-            continue
-        for n_ in notes:
-            if re.match(r"^(elevation\w*|azimuth\w*|range\w*|matchSector|limits?\w*|\w*Range)\b", n_) and "→" in n_ \
-                    and not n_.startswith("added "):
-                chg.setdefault(n_[:70], []).extend(names)
-    if chg:
-        hl.append("📡 Sensors changed: " + "; ".join(
-            (f"{len(set(v))} sensors ({', '.join(list(dict.fromkeys(v))[:3])}, +{len(set(v)) - 3})" if len(set(v)) > 5
-             else ", ".join(list(dict.fromkeys(v))[:4])) + f": {k}" for k, v in list(chg.items())[:6]))
-    if sens_n or band_n:
-        bits = []
-        if sens_n:
-            bits.append(f"{sens_n} sensors list {', '.join(dict.fromkeys(sens_ids[:4]))} in their detection lists")
-        if band_n:
-            bits.append(f"a band enabled on {band_n} sensors")
-        hl.append("📡 Sensors: " + "; ".join(bits))
-    reqs = out.get("Tech tree requirements", [])
-    if reqs:
-        shown = "; ".join(reqs[:10]) + (f" (+{len(reqs) - 10})" if len(reqs) > 10 else "")
-        hl.append("🌳 Tech tree requirements (vehicles to buy before the next tier unlocks): " + shown)
-    # Tech tree: tier moves ("rank: 3 → 5"), same move grouped
-    tiers: dict = {}
-    for subj, notes in out.items():
-        for n in notes:
-            m = re.match(r"^rank: (\d+) → (\d+)$", n)
-            if m:
-                tiers.setdefault((int(m.group(1)), int(m.group(2))), []).append(subj)
-    for (a, b), subs in tiers.items():
-        hl.append(f"🌳 Tech tree: {', '.join(dict.fromkeys(subs))}: tier {ROMAN.get(a, a)} → {ROMAN.get(b, b)}")
-    # Loadout changes per vehicle, vehicles with the same change grouped
-    lo: dict = {}
-    for subj, notes in out.items():
-        for n in notes:
-            if n.startswith("loadout changes — "):
-                segs = [x for x in n[len("loadout changes — "):].split("; ") if x.startswith("loadout")]
-                m = re.match(r"^loadouts?: (.*?)(?: \(\+(\d+)\))?$", segs[0]) if segs else None
-                cnt = len(m.group(1).split(", ")) + int(m.group(2) or 0) if m else 0
-                key = f"{cnt} loadout{'s' if cnt != 1 else ''} changed" if cnt else "weapons / pylons changed"
-                lo.setdefault(key, []).extend(x.strip("▄◄ ") for x in subj.split(", "))
-    if lo:
-        items = [f"{', '.join(list(dict.fromkeys(v))[:6])}: {k}" for k, v in list(lo.items())[:6]]
-        hl.append("🧰 Loadout changes: " + "; ".join(items) + (f" (+{len(lo) - 6} more)" if len(lo) > 6 else ""))
-    # New / removed loadouts (weapon presets) and new weapons
-    for pre, label in (("Weapon preset: ", "loadout"), ("Weapon: ", "weapon")):
-        for verb, mark in (("added file", "New"), ("removed file", "Removed")):
-            ids = []
-            for subj, notes in out.items():
-                if subj.startswith(pre) and any(n.startswith(verb) for n in notes):
-                    ids += [re.sub(r"^" + pre, "", x.strip()) for x in subj.split(", ")]
-            if ids:
-                ids = [i for i in dict.fromkeys(ids) if "adapter" not in i]
-                irm = [i for i in ids if i.startswith("ir_reduce_multipliers")]
-                if irm and label == "weapon":
-                    hl.append(f"🛩️ IR brightness multipliers {'added' if mark == 'New' else 'removed'} for {len(irm)} helicopters / aircraft")
-                    ids = [i for i in ids if i not in irm]
-                if not ids:
-                    continue
-                shown = ", ".join(("{{w:%s}}" % i) if label == "weapon" else i for i in ids[:10])
-                hl.append(f"🧰 {mark} {label}{'s' if len(ids) > 1 else ''}: {shown}" + (f" (+{len(ids) - 10})" if len(ids) > 10 else ""))
+    return hl
+
+
+def _hl_misc_features(out: dict) -> list:
+    """Misc vehicle/weapon features: BR no longer hidden, night vision, FPV, launcher speed, spall liners, radar designation."""
+    hl: list = []
     unhid, nv, fpv = [], [], []
     for subj, notes in out.items():
         if subj.startswith("__"):
@@ -3860,8 +3985,14 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             n_des += len(ap) if ap else len([x for x in subj.split(", ") if x.startswith("Sensor: ")]) or 1
     if n_des >= 3:
         hl.append(f"📡 Radar designation source type set on {n_des} sensors")
+    return hl
+
+
+def _hl_cosmetics(out: dict, hl: list, ev_titles: list) -> list:
+    """Cosmetic highlights: profile background, camouflage, titles, decals, hidden vehicles, mission files, popups, banners, mission changes."""
+    new_hl: list = []
     if out.get("New profile header texts"):
-        hl.append("🎨 New profile background: " + ", ".join(x.strip('"“” ') for x in out["New profile header texts"][:4]))
+        new_hl.append("🎨 New profile background: " + ", ".join(x.strip('"“” ') for x in out["New profile header texts"][:4]))
     camo: dict = {}                                          # skins whose camouflage type (forest / desert / urban…) changed
     for k_, v_ in out.items():
         if "skinslocations" not in k_:
@@ -3871,28 +4002,27 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             if m_:
                 camo.setdefault(m_.group(3), []).append("{{%s}} (%s)" % (m_.group(1), m_.group(2)))
     for ct_, units_ in camo.items():
-        hl.append(f"🎨 Camouflage type set to {ct_}: " + ", ".join(dict.fromkeys(units_[:8])))
-    ev_titles = [n_[len("new title: "):] for n_ in out.get("Event unlocks", []) if n_.startswith("new title: ")]
+        new_hl.append(f"🎨 Camouflage type set to {ct_}: " + ", ".join(dict.fromkeys(units_[:8])))
     names_t = [x.strip('"“” ') for x in out.get("new regional_titles text", []) if x.startswith(('"', "“"))]
     if ev_titles:
-        hl.append("🏷️ New title: " + ", ".join(names_t if len(names_t) == len(ev_titles) else ev_titles))
+        new_hl.append("🏷️ New title: " + ", ".join(names_t if len(names_t) == len(ev_titles) else ev_titles))
     new_decals = list(dict.fromkeys(out.get("New decals", [])))
     names_d = [_unq(x) for x in out.get("new regional_decals text", []) if x.startswith(('"', "“"))]
-    if new_decals and not any("decal" in h_.lower() for h_ in hl):
-        hl.append("🎨 New decal: " + ", ".join(names_d if len(names_d) == len(new_decals) else new_decals[:6]))
+    if new_decals and not any("decal" in h_.lower() for h_ in hl + new_hl):
+        new_hl.append("🎨 New decal: " + ", ".join(names_d if len(names_d) == len(new_decals) else new_decals[:6]))
     hidden = [k_.strip("▄◄► ") for k_, v_ in out.items()
               if not k_.startswith(("Weapon", "Sensor", "Scene", "Game", "Entity", "Template", "__")) and "added hideFeature: !Marketplace" in v_]
     if hidden:
-        hl.append("🛒 Hidden unless owned or Marketplace is available: " + ", ".join(hidden[:8]))
+        new_hl.append("🛒 Hidden unless owned or Marketplace is available: " + ", ".join(hidden[:8]))
     new_mis = [m_.group(1) for r_ in out.get("Missions", []) for m_ in [re.match(r"^(\w+): added mission file", r_)]
                if m_ and not re.search(r"(^template_|_template$|_part$)", m_.group(1))]
     if new_mis:
-        hl.append("🎯 New mission files: " + ", ".join(new_mis[:8]) + (f" (+{len(new_mis) - 8})" if len(new_mis) > 8 else ""))
+        new_hl.append("🎯 New mission files: " + ", ".join(new_mis[:8]) + (f" (+{len(new_mis) - 8})" if len(new_mis) > 8 else ""))
     for nm_ in out.get("Popups", []):
         if nm_.startswith("new popup: "):
-            hl.append("📣 New popup: " + nm_[len("new popup: "):])
+            new_hl.append("📣 New popup: " + nm_[len("new popup: "):])
     if out.get("Promo banners"):
-        hl.append("📣 New banner: " + "; ".join(_pretty_banner(b_) for b_ in out["Promo banners"][:3]))
+        new_hl.append("📣 New banner: " + "; ".join(_pretty_banner(b_) for b_ in out["Promo banners"][:3]))
     by_map: dict = {}
     for r_ in out.get("Missions", []):
         m_ = re.match(r"^(\w+): ", r_)
@@ -3900,7 +4030,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             by_map[m_.group(1)] = by_map.get(m_.group(1), 0) + 1
     for mp_, cnt_ in by_map.items():
         if cnt_ >= 20:
-            hl.append(f"🎯 {mp_.replace('_', ' ').title()}: mission reworked ({cnt_} changes)")
+            new_hl.append(f"🎯 {mp_.replace('_', ' ').title()}: mission reworked ({cnt_} changes)")
     moved: list = []                                         # objects edited with as many lines added as removed: moved around
     for r_ in out.get("Missions", []):
         m_ = re.match(r"^(\w+): \d+ file\(s\) edited \(\+(\d+)/−(\d+) lines\) — maps: (.+)$", r_)
@@ -3908,15 +4038,21 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                 and min(int(m_.group(2)), int(m_.group(3))) >= 0.8 * max(int(m_.group(2)), int(m_.group(3))):
             moved += [x for x in m_.group(4).split(", ") if x not in moved]
     if moved:
-        hl.append("🎯 Mission objects probably moved on: " + ", ".join(moved[:8]))
+        new_hl.append("🎯 Mission objects probably moved on: " + ", ".join(moved[:8]))
     for r_ in out.get("Missions", []):
         m_ = re.match(r'^(\w+): .*?- "timeToLoseInstantDetection": ([\d.]+)', r_)
         if m_ and '+ "timeToLoseInstantDetection"' not in r_:
-            hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: time to lose instant detection removed (was {float(m_.group(2)):g} s)")
+            new_hl.append(f"🎯 {m_.group(1).replace('_', ' ').title()}: time to lose instant detection removed (was {float(m_.group(2)):g} s)")
         m_ = re.match(r"^(\w+): airfield sounds disabled at (\d+) points$", r_)
         if m_:
-            hl.append(f"🔇 {m_.group(1).replace('_', ' ').title()}: airfield sounds disabled (×{m_.group(2)})")
-    drops: dict = {}                                         # submarine mines / torpedoes drop speed
+            new_hl.append(f"🔇 {m_.group(1).replace('_', ' ').title()}: airfield sounds disabled (×{m_.group(2)})")
+    return new_hl
+
+
+def _hl_drop_speed(out: dict) -> list:
+    """Submarine mines / torpedoes drop speed changes."""
+    hl: list = []
+    drops: dict = {}
     for subj, notes in out.items():
         for n_ in notes:
             m_ = re.match(r"^dropSpeed: ([\d.]+) → ([\d.]+)", n_)
@@ -3924,7 +4060,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
                 drops.setdefault(f"{m_.group(1)} → {m_.group(2)} m/s", []).extend(x.replace("Weapon preset: ", "") for x in subj.split(", "))
     for chg_, presets in drops.items():
         hl.append(f"🚢 Drop speed of mines / torpedoes {chg_} on {len(set(presets))} loadouts")
-    # Ammunition / gun tweaks on vehicles (ground, naval)
+    return hl
+
+
+def _hl_gun_ammo(out: dict) -> list:
+    """Ammunition / gun tweaks on vehicles (ground, naval)."""
+    hl: list = []
     ammo: dict = {}
     for subj, notes in out.items():
         if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
@@ -3934,7 +4075,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             ammo.setdefault("; ".join(keep), []).append(subj)
     if ammo:
         hl.append("🔫 Gun / ammo changes: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in ammo.items())[:900])
-    # New texts: controls, menus, missions, events…
+    return hl
+
+
+def _hl_new_texts(out: dict, hl: list, ev_titles: list) -> list:
+    """New texts: controls, menus, missions, events…"""
+    hl_out: list = []
     txt_bits = []
     for k, notes in out.items():
         m = re.match(r"^new (.+?) texts?$", k)
@@ -3948,101 +4094,84 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         elif k.endswith(" text changes") and notes:
             txt_bits.append("renamed: " + ", ".join(n.replace('"', "") for n in notes[:4] if "->" in n))
     if txt_bits:
-        hl.append("📝 New texts: " + "; ".join(txt_bits))
-    # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
-    wkey = re.compile(r"^(lockMode|rangeBand\d|rangeMax|rangeMin|launchAngleMax|timeToGain\d|timeTableCorrection|"
-                      r"time|timeFire|speed|mass|maxDistance|reloadTime|bulletCount|dragCx|endSpeed|minDist|recoilMultiplier|shotFreq|gateWidth)\b")
-    wgroups: dict = {}
-    for subj, notes in out.items():
-        if not subj.startswith("Weapon: "):
-            continue
-        keep = [n for n in notes if wkey.match(n.split(" ", 1)[0].rstrip(":")) or wkey.match(n.split(" ", 2)[1] if n.startswith("added ") else "")]
-        keep += [f"reworked ({m.group(1)} lines)" for n in notes for m in [re.match(r"^large change: (\+\d+/−\d+) lines", n)] if m]
-        keep = [n for n in keep if not n.startswith(("added backGroundFactor",))]
-        tab = [n for n in keep if re.match(r"^(added )?(rangeMin|rangeMax|timeMax)\b", n) and re.search(r"\[[^\]]*,[^\]]*,[^\]]*,", n)]
-        if len(tab) >= 2:                                    # arrays of numbers say nothing: one word instead
-            keep = [n for n in keep if n not in tab] + ["range tables reworked"]
-        keep = keep[:4]
-        if keep:
-            wgroups.setdefault("; ".join(keep), []).extend(re.sub(r"^Weapon: ", "", x.strip()) for x in subj.split(", "))
-    if wgroups:
-        _wnames = _hl_wnames
-        items = [f"{_wnames(names)}: {changes}" for changes, names in wgroups.items()]
-        hl.append("🚀 Weapons rebalanced: " + "; ".join(items[:12]))
-    # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
-    mod_groups: dict = {}
-    for subj, notes in out.items():
-        if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
-            continue
-        rem, add = {}, {}
-        for n in notes:
-            m = re.match(r"^(removed|added) (\w+):.*(?:tier|prevModification|reqModification|modClass).*$", n)
-            if m and not m.group(2) in ("node", "preset", "emitter"):
-                (rem if m.group(1) == "removed" else add)[m.group(2)] = n
-        if not (rem or add):
-            continue
-        reworked = [k for k in rem if k in add]
-        gone = [k for k in rem if k not in add]
-        new = [k for k in add if k not in rem]
-        bits = []
-        if gone:
-            bits.append("removed: " + ", ".join("{{m:" + k + "}}" for k in gone[:8]))
-        if new:
-            bits.append("added: " + ", ".join("{{m:" + k + "}}" for k in new[:8]))
-        if reworked:
-            bits.append("requirements changed: " + ", ".join("{{m:" + k + "}}" for k in reworked[:8]))
-        if len(rem) + len(add) >= 2 or new:
-            mod_groups.setdefault("; ".join(bits), []).append(subj.lstrip("▄◄► "))
-    for bits_txt, subjects in mod_groups.items():
-        hl.append(f"🔧 {', '.join(subjects)}: modifications — {bits_txt}")
-    all_skins = skin_unlock_notes(files)
-    if len(all_skins) >= 6:                                  # a skin pack for many vehicles: one line per price
-        by_tail: dict = {}
-        fam: dict = {}                                       # same aircraft under several nations (us_f_35a, uk_f_35a…)
-        for unit, skins in all_skins.items():
-            stem = unit.rsplit("_", 1)[0] if unit.count("_") >= 2 else unit
-            fam.setdefault(stem if re.search(r"\d", stem) else unit, []).append(unit)
-        merged = {}
-        for units_ in fam.values():
-            allsk = [x for u in units_ for x in all_skins[u]]
-            merged[units_[0]] = (allsk, len(units_))
-        for unit, (skins, nvar) in merged.items():
-            costs = {c for _, c in skins if c is not None}
-            c0 = next(iter(costs)) if len(costs) == 1 else None
-            tail = ("" if c0 is None and costs else " — free" if c0 == 0 else " — not sold for GE" if c0 is not None and c0 < 0
-                    else f" — {c0} GE each" if c0 else "")
-            by_tail.setdefault(tail, []).append(f"{ph(unit)} ×{len(skins)}" + (f" ({nvar} variants)" if nvar > 1 else ""))
-        for tail, units in by_tail.items():
-            hl.append(f"🎨 New camouflages for {len(units)} vehicle{'s' if len(units) > 1 else ''}: " + ", ".join(units) + tail)
-        all_skins = {}
-    for unit, skins in all_skins.items():
-        costs = {c for _, c in skins if c is not None}
-        if len(costs) == 1:                                  # one price for all: say it once
-            c0 = next(iter(costs))
-            names = ", ".join(sk for sk, _ in skins)
-            tail = " — free" if c0 == 0 else " — not sold for GE" if c0 < 0 else f" — {c0} GE each"
+        hl_out.append("📝 New texts: " + "; ".join(txt_bits))
+    return hl_out
+
+
+def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
+                     unlock_ids: dict, out: dict, img_out: list | None = None,
+                     sound_lines: list | None = None, new_names: set | None = None) -> list:
+    """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
+    events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
+    Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
+    hl: list = []
+    ph = lambda e: "{{" + e + "}}"
+    more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
+    shop = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/shop.blkx")), "")
+    tags = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/unittags.blkx")), "")
+
+    inf_set = {m.group(2) for f in files if f.get("status") == "added"
+               for m in [_UNIT_FILE_RE.search(f["path"])] if m and m.group(1) in _NOT_VEHICLE_DIRS}
+    inf_new = {k: v for k, v in new_v.items() if k in inf_set}             # infantry: own line, not a vehicle
+    new_all, new_v = new_v, {k: v for k, v in new_v.items() if k not in inf_set}
+    events: dict = {}
+    new_lines: list = []
+    for ent, (cc, facts) in new_v.items():
+        bits = [x for x in facts if x.startswith("tier ")]
+        bits += ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+        bits += [x for x in facts if x.startswith("premium:")]
+        shop_a = _added_block_attrs(shop, ent, ("event", "gift"))
+        if shop_a.get("event"):
+            bits.append(f"event {shop_a['event']}")
+            events.setdefault(shop_a["event"], []).append(ent)
+        rel = _added_block_attrs(tags, ent, ("releaseDate",)).get("releaseDate")
+        if rel:
+            bits.append("release " + rel[:10])
+        tail = " — " + " · ".join(bits) if bits else ""
+        new_lines.append((tail, ent[:8], ph(ent) + (f" [{cc}]" if cc else "")))
+    by_bits: dict = {}                                       # same facts and same id family (f_16c_block_50_*): one line
+    for tail_, fam_, who_ in new_lines:
+        by_bits.setdefault((tail_, fam_), []).append(who_)
+    for (tail_, _fam_), who in by_bits.items():              # several variants with the same facts share one line
+        if len(who) >= 3:
+            hl.append("🆕 " + ", ".join(who) + tail_)
         else:
-            names, tail = ", ".join(sk if c is None else f"{sk} ({c} GE)" for sk, c in skins), ""
-        hl.append(f"🎨 {len(skins)} new camouflage{'s' if len(skins) > 1 else ''} for {ph(unit)}: {names}{tail}")
+            hl.extend("🆕 " + w_ + tail_ for w_ in who)
+    for ent, (cc, facts) in inf_new.items():
+        tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+        hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
+    if gone_v:
+        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in gone_v))
+
+    hl.extend(_hl_br_changes(br_rep, new_v, ph))
+    hl.extend(_hl_events_unlocks(lang_items, events, unlock_ids, ph))
+    img_hl, _art = _hl_images(files, ph, img_out)
+    hl.extend(img_hl)
+    # Economy summary: how many vehicles, and which way each price moved
+    hl.extend(_hl_economy(out))
+    hl.extend(_hl_missions(out))
+    veh_skip = ("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")
+    hl.extend(_hl_vehicle_features(out, new_v, new_names, veh_skip))
+    hl.extend(_hl_vehicle_systems(out, veh_skip))
+    # Sensors: new entries in the detection lists, newly enabled bands
+    hl.extend(_hl_sensors_techtree(out))
+    # Loadout changes per vehicle, vehicles with the same change grouped
+    hl.extend(_hl_loadouts(out))
+    hl.extend(_hl_misc_features(out))
+    ev_titles = [n_[len("new title: "):] for n_ in out.get("Event unlocks", []) if n_.startswith("new title: ")]
+    hl.extend(_hl_cosmetics(out, hl, ev_titles))
+    hl.extend(_hl_drop_speed(out))
+    hl.extend(_hl_gun_ammo(out))
+    hl.extend(_hl_new_texts(out, hl, ev_titles))
+    # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
+    hl.extend(_hl_weapons_rebalanced(out))
+    # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
+    hl.extend(_hl_modifications(out))
+    hl.extend(_hl_skins(files, ph))
     for n_ in out.get("Missions", []):
         if "join-in-progress" in n_:
             hl.append("🗺️ Mission: " + _one_line(n_, 400))
-    snd = list(sound_lines if sound_lines is not None else sound_notes(files))
-    per_file: dict = {}
-    rest = []
-    for l_ in snd:
-        m_ = re.match(r"^🔊 Sound changed in (\S+): (.*)$", l_)
-        if m_:
-            per_file.setdefault(m_.group(1), []).append(m_.group(2))
-        else:
-            rest.append(l_)
-    same: dict = {}
-    for f_, chg_ in per_file.items():
-        same.setdefault("; ".join(dict.fromkeys(chg_)), []).append(f_)
-    for chg_, fl in same.items():
-        names_ = ", ".join(x.replace(".blkx", "") for x in fl[:6]) + (f" (+{len(fl) - 6})" if len(fl) > 6 else "")
-        hl.append(f"🔊 Sound changed in {names_}: " + chg_[:300])
-    hl.extend(rest)
+    hl.extend(_hl_sounds(files, sound_lines))
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
         hl.append("🏆 New trophy: " + ", ".join(t))
@@ -4267,6 +4396,16 @@ def _dedupe_names(line: str) -> str:
     return line
 
 
+@dataclass
+class MissionGroup:
+    n_files: int = 0
+    adds: int = 0
+    dels: int = 0
+    kinds: set = field(default_factory=set)
+    lines: list = field(default_factory=list)
+    maps: list = field(default_factory=list)
+
+
 def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: str | None = None) -> dict:
     """Detailed analysis of a commit: ordered {subject: [notes]} built from the patches.
     Sections: one per vehicle flight/ground model, shop entries, game params, UI code, texts."""
@@ -4302,7 +4441,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     lang_items: list = []
     code_files: list = []
     code_paths: list = []
-    mission_groups: dict = {}
+    mission_groups: dict[str, MissionGroup] = {}
     sub_spawns: dict = {}
     newv, gonev = new_vehicles(files, sha, parent_sha)
     br_rep = br_report(files, sha, parent_sha) if resolve_names else {}
@@ -4420,19 +4559,19 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
                             and not x.endswith(".blkx")), parts[0])
                 a = sum(1 for l in patch.splitlines() if l.startswith("+"))
                 d_ = sum(1 for l in patch.splitlines() if l.startswith("-"))
-                g = mission_groups.setdefault(grp, [0, 0, 0, set(), [], []])
+                g = mission_groups.setdefault(grp, MissionGroup())
                 mp_ = parts[-3] if grp == "static_units" and len(parts) >= 3 else base.rsplit(".", 1)[0]
                 mp_ = re.sub(r"_bfd.*$|_norespawn$", "", re.sub(r"^(air|tank|ship|hel)_", "", mp_)).replace("_", " ").strip().title()
-                if mp_ and mp_ not in g[5]:
-                    g[5].append(mp_)
-                g[0] += 1
-                g[1] += a
-                g[2] += d_
+                if mp_ and mp_ not in g.maps:
+                    g.maps.append(mp_)
+                g.n_files += 1
+                g.adds += a
+                g.dels += d_
                 for l in patch.splitlines():       # the changed lines themselves, e.g. +"spawnAtPeriscopeDepth": true
                     if l[:1] in "+-" and not l.startswith(("+++", "---")) and l[1:].strip():
-                        g[4].append(l[0] + " " + l[1:].strip().rstrip(","))
+                        g.lines.append(l[0] + " " + l[1:].strip().rstrip(","))
                 if kind:
-                    g[3].add(kind)
+                    g.kinds.add(kind)
                 continue
             for note in mn:
                 out.setdefault("Missions", []).append(f"{base.rsplit('.', 1)[0]}: {note}")
@@ -4534,13 +4673,13 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
     for mp, cnt in sub_spawns.items():
         out.setdefault("Missions", []).append(f"{mp}: submarine spawns removed ({cnt} spawn blocks)")
     sig_groups: dict = {}
-    for grp, (n_files, adds, dels, kinds, lines, maps_) in ((k, tuple(v)) for k, v in mission_groups.items()):
-        small = adds + dels <= 6 * n_files and lines        # few lines: show them, group identical edits
-        sig = (tuple(sorted(set(lines))), ) if small else None
+    for grp, g in mission_groups.items():
+        small = g.adds + g.dels <= 6 * g.n_files and g.lines        # few lines: show them, group identical edits
+        sig = (tuple(sorted(set(g.lines))), ) if small else None
         if sig is None:
             out.setdefault("Missions", []).append(
-                f"{grp}: {n_files} file(s) edited (+{adds}/−{dels} lines)"
-                f"{' — ' + ', '.join(sorted(kinds)) if kinds else (' — maps: ' + ', '.join(maps_[:6]) if maps_ and n_files <= 6 else '')}")
+                f"{grp}: {g.n_files} file(s) edited (+{g.adds}/−{g.dels} lines)"
+                f"{' — ' + ', '.join(sorted(g.kinds)) if g.kinds else (' — maps: ' + ', '.join(g.maps[:6]) if g.maps and g.n_files <= 6 else '')}")
         else:
             sig_groups.setdefault(sig, []).append(grp)
     for (lines,), grps in sig_groups.items():
@@ -5200,14 +5339,12 @@ CRON_LOCK = STATE_FILE.with_suffix(".lock")
 
 
 def _crontab_read() -> str:
-    import subprocess
     r = subprocess.run(["crontab", "-l"], capture_output=True, text=True)
     # "no crontab for user" exits 1 with an empty stdout: treat as an empty crontab
     return r.stdout if r.returncode == 0 else ""
 
 
 def _crontab_write(text: str) -> bool:
-    import subprocess
     r = subprocess.run(["crontab", "-"], input=text, capture_output=True, text=True)
     if r.returncode != 0:
         print(RED(f"crontab failed: {r.stderr.strip() or r.returncode}"))

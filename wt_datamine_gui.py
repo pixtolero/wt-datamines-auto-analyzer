@@ -9,6 +9,7 @@ but the sync interval and a custom Discord webhook can also be set in Preference
 the GUI shares the CLI state file, so a commit alerted by one is not alerted again by the other.
 """
 import contextlib
+import json
 import re
 import os
 import io
@@ -164,8 +165,6 @@ def send_discord(res: dict) -> bool:
 # --------------------------------------------------------------------------- #
 # i18n + settings                                                             #
 # --------------------------------------------------------------------------- #
-
-import json  # noqa: E402
 
 wt.migrate_legacy_paths()                 # settings, state and cache of the old layouts move to the XDG folders
 CONFIG_FILE = wt.CONFIG_DIR / "config.json"
