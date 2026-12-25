@@ -903,3 +903,84 @@ class RankAndCards(unittest.TestCase):
         text = "\n".join(hl)
         self.assertIn("Old — damage model", text)
         self.assertNotIn("Fresh", text)
+
+
+class ExtractedHighlights(unittest.TestCase):
+    """Tests for the _hl_* helper functions extracted from build_highlights()."""
+    veh_skip = ("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")
+
+    def test_vehicle_systems_gearbox(self):
+        out = {"MR-VP, NKL-26": ["ratio: [-10, 0, 1] → [-6, 0, 0.85857]"]}
+        hl = wt._hl_vehicle_systems(out, self.veh_skip)
+        self.assertIn("🚙 Max speed changed (gear ratios): MR-VP, NKL-26 — forward ≈ +16.5%, reverse ≈ +66.7%", hl)
+
+    def test_vehicle_systems_gnss(self):
+        out = {f"Weapon: w{i}": ["added gnss: false"] for i in range(6)}
+        hl = wt._hl_vehicle_systems(out, self.veh_skip)
+        self.assertIn("🛰️ GNSS launching disabled: 6 weapons ({{w:w0}}, {{w:w1}}, {{w:w2}}, +3)", hl)
+
+    def test_vehicle_systems_visual_detection(self):
+        out = {"Game parameters (gameparams.blkx)": ["visualDetectDistanceFor0mBboxDiagTarget: 4000 → 9000 (+125%)"]}
+        hl = wt._hl_vehicle_systems(out, self.veh_skip)
+        self.assertTrue(any("👁️ Visual detection changed" in h for h in hl))
+
+    def test_vehicle_systems_chaff(self):
+        a = "gamedata/weapons/rocketGuns/countermeasure_split_launcher_jet"
+        out = {"F-16CM": [f"blk: {a}.blk → {a}_with_chaff.blk"]}
+        hl = wt._hl_vehicle_systems(out, self.veh_skip)
+        self.assertIn("🛡️ Chaff added to the countermeasure launchers of F-16CM", hl)
+
+    def test_sensors_techtree_sensors(self):
+        out = {"Sensor: a": ["added 2 list entries: AN/APG-81; KLJ-35"]}
+        hl = wt._hl_sensors_techtree(out)
+        self.assertTrue(any("📡 Sensors" in h for h in hl))
+
+    def test_sensors_techtree_tech_tree(self):
+        out = {"F-35A": ["rank: 3 → 5"]}
+        hl = wt._hl_sensors_techtree(out)
+        self.assertTrue(any("🌳 Tech tree" in h for h in hl))
+
+    def test_loadouts_changes(self):
+        out = {"F-16C": ["loadout changes — 2 loadouts changed"]}
+        hl = wt._hl_loadouts(out)
+        self.assertTrue(any("🧰 Loadout changes" in h for h in hl))
+
+    def test_missions_submarines(self):
+        out = {"Missions": ["air_northern: + \"spawnAtPeriscopeDepth\": true"]}
+        hl = wt._hl_missions(out)
+        self.assertTrue(any("Submarines spawn at periscope depth" in h for h in hl))
+
+    def test_weapons_rebalanced(self):
+        out = {"Weapon: ir1": ["rangeBand2: 9000 → 9500 (+6%)", "gateWidth: 0.25 → 0.65 (+160%)"]}
+        hl = wt._hl_weapons_rebalanced(out)
+        self.assertTrue(any("🚀 Weapons rebalanced" in h for h in hl))
+
+    def test_economy(self):
+        out = {"F-35A": ["economy: purchase cost (SL): 500 → 600"]}
+        hl = wt._hl_economy(out)
+        self.assertTrue(any("💰 Economy" in h for h in hl))
+
+    def test_misc_features(self):
+        out = {"F-16C": ["BR is no longer hidden"]}
+        hl = wt._hl_misc_features(out)
+        self.assertTrue(any("BR no longer hidden" in h for h in hl))
+
+    def test_cosmetics_profile_background(self):
+        out = {"New profile header texts": ['"My Profile"']}
+        hl = wt._hl_cosmetics(out, [], [])
+        self.assertTrue(any("New profile background" in h for h in hl))
+
+    def test_drop_speed(self):
+        out = {"Weapon preset: mine1": ["dropSpeed: 10 → 15"]}
+        hl = wt._hl_drop_speed(out)
+        self.assertTrue(any("Drop speed of mines / torpedoes" in h for h in hl))
+
+    def test_gun_ammo(self):
+        out = {"T-90M": ["reloadTime: 5 → 4"]}
+        hl = wt._hl_gun_ammo(out)
+        self.assertTrue(any("Gun / ammo changes" in h for h in hl))
+
+    def test_new_texts(self):
+        out = {"new controls texts": ['"New Control"']}
+        hl = wt._hl_new_texts(out, [], [])
+        self.assertTrue(any("New texts" in h for h in hl))
