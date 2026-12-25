@@ -3812,56 +3812,9 @@ def _hl_images(files: list, ph, img_out: list | None) -> tuple:
     return hl, art
 
 
-def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
-                     unlock_ids: dict, out: dict, img_out: list | None = None,
-                     sound_lines: list | None = None, new_names: set | None = None) -> list:
-    """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
-    events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
-    Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
+def _hl_economy(out: dict) -> list:
+    """Economy summary: how many vehicles changed and which way prices moved."""
     hl: list = []
-    ph = lambda e: "{{" + e + "}}"
-    more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
-    shop = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/shop.blkx")), "")
-    tags = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/unittags.blkx")), "")
-
-    inf_set = {m.group(2) for f in files if f.get("status") == "added"
-               for m in [_UNIT_FILE_RE.search(f["path"])] if m and m.group(1) in _NOT_VEHICLE_DIRS}
-    inf_new = {k: v for k, v in new_v.items() if k in inf_set}             # infantry: own line, not a vehicle
-    new_all, new_v = new_v, {k: v for k, v in new_v.items() if k not in inf_set}
-    events: dict = {}
-    new_lines: list = []
-    for ent, (cc, facts) in new_v.items():
-        bits = [x for x in facts if x.startswith("tier ")]
-        bits += ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
-        bits += [x for x in facts if x.startswith("premium:")]
-        shop_a = _added_block_attrs(shop, ent, ("event", "gift"))
-        if shop_a.get("event"):
-            bits.append(f"event {shop_a['event']}")
-            events.setdefault(shop_a["event"], []).append(ent)
-        rel = _added_block_attrs(tags, ent, ("releaseDate",)).get("releaseDate")
-        if rel:
-            bits.append("release " + rel[:10])
-        tail = " — " + " · ".join(bits) if bits else ""
-        new_lines.append((tail, ent[:8], ph(ent) + (f" [{cc}]" if cc else "")))
-    by_bits: dict = {}                                       # same facts and same id family (f_16c_block_50_*): one line
-    for tail_, fam_, who_ in new_lines:
-        by_bits.setdefault((tail_, fam_), []).append(who_)
-    for (tail_, _fam_), who in by_bits.items():              # several variants with the same facts share one line
-        if len(who) >= 3:
-            hl.append("🆕 " + ", ".join(who) + tail_)
-        else:
-            hl.extend("🆕 " + w_ + tail_ for w_ in who)
-    for ent, (cc, facts) in inf_new.items():
-        tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
-        hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
-    if gone_v:
-        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in gone_v))
-
-    hl.extend(_hl_br_changes(br_rep, new_v, ph))
-    hl.extend(_hl_events_unlocks(lang_items, events, unlock_ids, ph))
-    img_hl, _art = _hl_images(files, ph, img_out)
-    hl.extend(img_hl)
-    # Economy summary: how many vehicles, and which way each price moved
     trend: dict = {}
     big: list = []
     n_econ = 0
@@ -3883,9 +3836,12 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             bits.append(f"{lab}: {up}↑ {down}↓ (avg {sum(ch) / len(ch):+.1f}%)")
         top = "; ".join(f"{sj}: {lab} {a} → {b} ({pc:+.0f}%)" for _, sj, lab, a, b, pc in sorted(big, reverse=True)[:3])
         hl.append(f"💰 Economy: {n_econ} vehicle{'s' if n_econ > 1 else ''} changed — " + "; ".join(bits[:6]) + (f" — biggest: {top}" if top else ""))
-    # Missions: group the readable changes per mission
-    hl.extend(_hl_missions(out))
-    # Aircraft features (arrestor hook, chutes, bay doors…) from the flight / damage model flags
+    return hl
+
+
+def _hl_vehicle_features(out: dict, new_v: dict, new_names: set | None, veh_skip: tuple) -> list:
+    """Aircraft features, reworked vehicles, anti-air targeting, flight model, active protection, naval."""
+    hl: list = []
     feat: dict = {}
     for subj, notes in out.items():
         if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Missions")) or subj.startswith("__"):
@@ -3943,7 +3899,6 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
             n_aa += int(m_.group(1)) if m_ else len([x for x in subj.split(", ") if x.strip()])
     if n_aa >= 5:
         hl.append(f"🎯 Anti-air targeting added to the guns of {n_aa} ground vehicles / units")
-    veh_skip = ("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")
     # Flight model: wing geometry, drag / lift coefficients, fuel tanks
     fm_cats = (("wing geometry", r"^(wingspan|SweptAngle|(Left|Right)(Mid|Out|In)\b|Arm\b|WingArea)"),
                ("aerodynamic centre (Mach)", r"^(MachMax\d+|MultMachMax\d+)"),
@@ -3981,6 +3936,63 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
         hl.append("🛡️ Active protection added: " + "; ".join(f"{', '.join(dict.fromkeys(v))} ({k})" for k, v in aps.items()))
     if nav:
         hl.append("🚢 Naval features: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in nav.items()))
+    return hl
+
+
+def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
+                     unlock_ids: dict, out: dict, img_out: list | None = None,
+                     sound_lines: list | None = None, new_names: set | None = None) -> list:
+    """The few lines worth reading first: new vehicles (tier, BR, event, release date), BR changes,
+    events, decals / titles / profile frames / trophies, and the art that comes with new vehicles.
+    Vehicle ids are written as {{id}} so they get their in-game names like everywhere else."""
+    hl: list = []
+    ph = lambda e: "{{" + e + "}}"
+    more = lambda lst, n: f" (+{len(lst) - n} more)" if len(lst) > n else ""
+    shop = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/shop.blkx")), "")
+    tags = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/unittags.blkx")), "")
+
+    inf_set = {m.group(2) for f in files if f.get("status") == "added"
+               for m in [_UNIT_FILE_RE.search(f["path"])] if m and m.group(1) in _NOT_VEHICLE_DIRS}
+    inf_new = {k: v for k, v in new_v.items() if k in inf_set}             # infantry: own line, not a vehicle
+    new_all, new_v = new_v, {k: v for k, v in new_v.items() if k not in inf_set}
+    events: dict = {}
+    new_lines: list = []
+    for ent, (cc, facts) in new_v.items():
+        bits = [x for x in facts if x.startswith("tier ")]
+        bits += ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+        bits += [x for x in facts if x.startswith("premium:")]
+        shop_a = _added_block_attrs(shop, ent, ("event", "gift"))
+        if shop_a.get("event"):
+            bits.append(f"event {shop_a['event']}")
+            events.setdefault(shop_a["event"], []).append(ent)
+        rel = _added_block_attrs(tags, ent, ("releaseDate",)).get("releaseDate")
+        if rel:
+            bits.append("release " + rel[:10])
+        tail = " — " + " · ".join(bits) if bits else ""
+        new_lines.append((tail, ent[:8], ph(ent) + (f" [{cc}]" if cc else "")))
+    by_bits: dict = {}                                       # same facts and same id family (f_16c_block_50_*): one line
+    for tail_, fam_, who_ in new_lines:
+        by_bits.setdefault((tail_, fam_), []).append(who_)
+    for (tail_, _fam_), who in by_bits.items():              # several variants with the same facts share one line
+        if len(who) >= 3:
+            hl.append("🆕 " + ", ".join(who) + tail_)
+        else:
+            hl.extend("🆕 " + w_ + tail_ for w_ in who)
+    for ent, (cc, facts) in inf_new.items():
+        tb = [x for x in facts if x.startswith("tier ")] + ["BR " + x[4:] for x in facts if x.startswith("BR: ")]
+        hl.append("🪖 New infantry: " + ph(ent) + (f" [{cc}]" if cc else "") + (" — " + " · ".join(tb) if tb else ""))
+    if gone_v:
+        hl.append("🗑️ Removed: " + ", ".join(ph(e) for e in gone_v))
+
+    hl.extend(_hl_br_changes(br_rep, new_v, ph))
+    hl.extend(_hl_events_unlocks(lang_items, events, unlock_ids, ph))
+    img_hl, _art = _hl_images(files, ph, img_out)
+    hl.extend(img_hl)
+    # Economy summary: how many vehicles, and which way each price moved
+    hl.extend(_hl_economy(out))
+    hl.extend(_hl_missions(out))
+    veh_skip = ("Weapon", "Sensor", "Scene", "Level", "Game", "Entity", "Template", "Missions", "Hangar")
+    hl.extend(_hl_vehicle_features(out, new_v, new_names, veh_skip))
     hl.extend(_hl_vehicle_systems(out, veh_skip))
     # Sensors: new entries in the detection lists, newly enabled bands
     hl.extend(_hl_sensors_techtree(out))
