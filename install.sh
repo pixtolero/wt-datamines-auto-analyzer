@@ -5,6 +5,7 @@
 #   ./install.sh                       install (or update) for your user
 #   ./install.sh --uninstall           remove the app (keeps your settings and state)
 #   ./install.sh --purge               uninstall AND delete settings, state and autostart entry
+#   ./install.sh --check               check that Python dependencies (GTK4, libadwaita, requests) are installed
 #   sudo ./install.sh --prefix /usr    system-wide install (bin/, share/ under that prefix)
 #   DESTDIR=pkg ./install.sh --prefix /usr    stage into ./pkg for a .deb / .rpm / PKGBUILD
 #
@@ -24,6 +25,7 @@ while [ $# -gt 0 ]; do
     case "$1" in
         --uninstall) ACTION=uninstall ;;
         --purge) ACTION=purge ;;
+        --check) ACTION=check ;;
         --prefix) [ $# -ge 2 ] || { echo "--prefix needs a directory" >&2; exit 2; }; PREFIX="$2"; shift ;;
         --prefix=*) PREFIX="${1#--prefix=}" ;;
         -h|--help) sed -n '2,19p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'; exit 0 ;;
@@ -88,6 +90,28 @@ case "$ACTION" in
         rm -f "$AUTOSTART_FILE"
         echo "Settings, data, state, cache and autostart entry removed."
         exit 0
+        ;;
+    check)
+        missing=0
+        if ! python3 -c "import gi; gi.require_version('Gtk', '4.0'); gi.require_version('Adw', '1')" 2>/dev/null; then
+            echo "Missing: GTK4 / libadwaita for Python (gi)" >&2
+            missing=1
+        fi
+        if ! python3 -c "import requests" 2>/dev/null; then
+            echo "Missing: requests for Python" >&2
+            missing=1
+        fi
+        if [ "$missing" -eq 0 ]; then
+            echo "All dependencies found."
+            exit 0
+        fi
+        cat >&2 <<'MSG'
+Install the missing dependencies:
+  Fedora        sudo dnf install python3-gobject gtk4 libadwaita python3-requests
+  Debian/Ubuntu sudo apt install python3-gi gir1.2-gtk-4.0 gir1.2-adw-1 python3-requests
+  Arch/CachyOS  sudo pacman -S python-gobject gtk4 libadwaita python-requests
+MSG
+        exit 1
         ;;
 esac
 
