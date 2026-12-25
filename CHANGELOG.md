@@ -10,6 +10,7 @@ All notable changes to this project. Format based on [Keep a Changelog](https://
 - **Code quality**: fixed `\0` separator hack in new-vehicle grouping (now uses tuple keys), replaced `mission_groups` list with `MissionGroup` dataclass, removed duplicate imports, narrowed bare `except Exception` clauses.
 - **Quick wins**: `requirements.txt` pins `requests>=2.28`, `install.sh --check` mode added for dependency verification, gear ratio parsing extracted to `_parse_float_list()` helper.
 - **Tests**: 15 new tests for extracted `_hl_*` functions (102 total, all passing).
+- **Packaging**: `install.sh` now includes `i18n_gui.py` and `i18n_highlights.py` so all packages (.deb, .rpm, Arch, Nix, Flatpak) work correctly.
 
 ## [1.5.32] - 2026-12-25
 
