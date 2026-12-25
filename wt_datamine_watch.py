@@ -3673,6 +3673,28 @@ def _hl_skins(files: list, ph) -> list:
     return hl
 
 
+def _hl_sounds(files: list, sound_lines: list | None) -> list:
+    """Sound change highlights, grouped by identical change per file."""
+    hl: list = []
+    snd = list(sound_lines if sound_lines is not None else sound_notes(files))
+    per_file: dict = {}
+    rest = []
+    for l_ in snd:
+        m_ = re.match(r"^🔊 Sound changed in (\S+): (.*)$", l_)
+        if m_:
+            per_file.setdefault(m_.group(1), []).append(m_.group(2))
+        else:
+            rest.append(l_)
+    same: dict = {}
+    for f_, chg_ in per_file.items():
+        same.setdefault("; ".join(dict.fromkeys(chg_)), []).append(f_)
+    for chg_, fl in same.items():
+        names_ = ", ".join(x.replace(".blkx", "") for x in fl[:6]) + (f" (+{len(fl) - 6})" if len(fl) > 6 else "")
+        hl.append(f"🔊 Sound changed in {names_}: " + chg_[:300])
+    hl.extend(rest)
+    return hl
+
+
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
                      unlock_ids: dict, out: dict, img_out: list | None = None,
                      sound_lines: list | None = None, new_names: set | None = None) -> list:
@@ -4076,22 +4098,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     for n_ in out.get("Missions", []):
         if "join-in-progress" in n_:
             hl.append("🗺️ Mission: " + _one_line(n_, 400))
-    snd = list(sound_lines if sound_lines is not None else sound_notes(files))
-    per_file: dict = {}
-    rest = []
-    for l_ in snd:
-        m_ = re.match(r"^🔊 Sound changed in (\S+): (.*)$", l_)
-        if m_:
-            per_file.setdefault(m_.group(1), []).append(m_.group(2))
-        else:
-            rest.append(l_)
-    same: dict = {}
-    for f_, chg_ in per_file.items():
-        same.setdefault("; ".join(dict.fromkeys(chg_)), []).append(f_)
-    for chg_, fl in same.items():
-        names_ = ", ".join(x.replace(".blkx", "") for x in fl[:6]) + (f" (+{len(fl) - 6})" if len(fl) > 6 else "")
-        hl.append(f"🔊 Sound changed in {names_}: " + chg_[:300])
-    hl.extend(rest)
+    hl.extend(_hl_sounds(files, sound_lines))
     if out.get("New trophy texts"):
         t = out["New trophy texts"]
         hl.append("🏆 New trophy: " + ", ".join(t))
