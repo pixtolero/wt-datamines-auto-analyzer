@@ -1033,3 +1033,87 @@ class ExtractedHighlights(unittest.TestCase):
         weapon_hl = [h for h in hl if "Radar warning receivers: N011R" in h]
         self.assertEqual(len(weapon_hl), 1)
         self.assertIn("×3", weapon_hl[0])
+
+    @staticmethod
+    def _ph(entity):
+        return "{{" + entity + "}}"
+
+    def test_sounds_grouped_by_identical_change(self):
+        lines = ["🔊 Sound changed in a.blkx: engine sound updated",
+                 "🔊 Sound changed in b.blkx: engine sound updated",
+                 "🔊 Sound changed in c.blkx: cannon sound updated",
+                 "some other sound note"]
+        self.assertEqual(wt._hl_sounds([], lines),
+                         ["🔊 Sound changed in a, b: engine sound updated",
+                          "🔊 Sound changed in c: cannon sound updated",
+                          "some other sound note"])
+        self.assertEqual(wt._hl_sounds([], []), [])
+
+    def test_skins_single_price_and_free(self):
+        patch = ('+  "us_f_16c/desert": {\n+    "costGold": 200\n'
+                 '+  "us_f_16c/winter": {\n+    "costGold": 200\n'
+                 '+  "de_tiger/forest": {\n+    "costGold": 0\n')
+        files = [{"path": "char.vromfs.bin_u/config/skins.blkx", "patch": patch}]
+        self.assertEqual(wt._hl_skins(files, self._ph),
+                         ["🎨 2 new camouflages for {{us_f_16c}}: desert, winter — 200 GE each",
+                          "🎨 1 new camouflage for {{de_tiger}}: forest — free"])
+        self.assertEqual(wt._hl_skins([], self._ph), [])
+
+    def test_modifications_added_and_reworked(self):
+        out = {"F-16C": ["removed engine_mod: tier 2", "added engine_mod: tier 3",
+                         "added radar_mod: tier 1"],
+               "Weapon: x": ["added foo_mod: tier 1"]}
+        self.assertEqual(wt._hl_modifications(out),
+                         ["🔧 F-16C: modifications — added: {{m:radar_mod}}; "
+                          "requirements changed: {{m:engine_mod}}"])
+        # A single removal on its own is not highlight-worthy.
+        self.assertEqual(wt._hl_modifications({"F-16C": ["removed engine_mod: tier 2"]}), [])
+
+    def test_br_changes_and_penalties(self):
+        br_rep = {"modes": {"RB": [("us_f_16c", "12.0", "12.3"), ("de_tiger", "6.0", "6.3"),
+                                   ("new_veh", "1.0", "2.0")],
+                            "AB": [("us_f_16c", "11.7", "12.0")]},
+                  "penalties": {"us_f_16c": [("aim9_mod", None, 3)]}}
+        hl = wt._hl_br_changes(br_rep, {"new_veh": {}}, self._ph)
+        self.assertIn("📈 {{us_f_16c}}: RB 12.0 → 12.3, AB 11.7 → 12.0", hl)
+        self.assertIn("📈 {{de_tiger}}: RB 6.0 → 6.3", hl)
+        self.assertIn("📈 BR penalties: {{m:aim9_mod}} +1.0 ({{us_f_16c}})", hl)
+        self.assertFalse(any("new_veh" in h for h in hl))
+
+    def test_events_unlocks(self):
+        lang_items = [("special_events.csv", "event/title", None, "Winter Event"),
+                      ("special_events.csv", "event/desc", None, "description text"),
+                      ("unlocks_decals.csv", "d1", None, "Snow Decal"),
+                      ("unlocks_titles.csv", "t1", None, "Ace")]
+        hl = wt._hl_events_unlocks(lang_items, {"Winter": ["veh1", "veh2"]},
+                                   {"decal_x": "decal", "title_y": "title", "medal_z": "medal"},
+                                   self._ph)
+        self.assertIn("🎉 Event Winter: {{veh1}}, {{veh2}}", hl)
+        self.assertIn("🎉 New event text: “Winter Event”", hl)
+        self.assertIn("🎨 New decal: “Snow Decal”", hl)
+        self.assertIn("🏷️ New title: “Ace”", hl)
+        # Named decal/title ids are not repeated; the unnamed medal id is shown.
+        self.assertIn("🏅 1 new medal unlock(s): medal_z", hl)
+        self.assertFalse(any("decal_x" in h or "description text" in h for h in hl))
+
+    def test_images_frames_decals_and_vehicle_art(self):
+        files = [{"path": "gui/avatar_frames/frame_gold_1.png", "status": "added"},
+                 {"path": "gui/avatar_frames/frame_gold_2.png", "status": "added"},
+                 {"path": "gui/decals/snow.png", "status": "added"},
+                 {"path": "gui/gameuiskin/us_f_16c_ico.svg", "status": "added"},
+                 {"path": "atlases.vromfs.bin_u/units/de_tiger.png", "status": "modified"}]
+        img_out = []
+        hl, art = wt._hl_images(files, self._ph, img_out)
+        self.assertEqual(hl, ["🖼️ New images: profile frames: gold (2 frames 1–2); "
+                              "decals: 1 new image(s); vehicle art (1 file each: icon / tech tree / "
+                              "statcard): {{us_f_16c}}; updated vehicle art (tech tree / statcard): "
+                              "{{de_tiger}}"])
+        self.assertEqual(list(art), ["us_f_16c"])
+        self.assertIn("frame gold_1|gui/avatar_frames/frame_gold_1.png", img_out)
+        self.assertIn("decal snow|gui/decals/snow.png", img_out)
+
+    def test_wnames_short_and_long_lists(self):
+        self.assertEqual(wt._hl_wnames(["a", "b", "a"]), "{{w:a}}, {{w:b}}")
+        self.assertEqual(wt._hl_wnames(["a", "b", "c", "d", "e", "f"]),
+                         "6 weapons ({{w:a}}, {{w:b}}, {{w:c}}, +3)")
+        self.assertEqual(wt._hl_wnames([]), "")
