@@ -59,6 +59,13 @@ Every commit starts with this *Highlights* block; the full, categorised details 
 |---|---|
 | ![Commit details with images](screenshots/commit-details.png) | ![Preferences](screenshots/preferences.png) |
 
+## How it works
+
+1. **Watch** — the app polls the datamine repository for new commits. The interval is set with `DATAMINE_POLL_INTERVAL` (900 seconds by default), and adding a GitHub token raises the rate limit.
+2. **Analyse** — changed files are grouped by category: vehicles, BR, weapons, flight models, events, decals, sounds and images, with internal ids turned into readable names.
+3. **Summarise** — each commit starts with a *Highlights* block covering new vehicles (tier, BR and release date), BR penalties and notable tweaks, followed by the full categorised details with nothing cut.
+4. **Notify** — results reach you in the desktop app, the terminal, Discord, a desktop notification or the system tray, and each commit is alerted only once.
+
 ## Quick start
 
 Download the package for your distribution from the [latest release](https://github.com/pixtolero/wt-datamines-auto-analyzer/releases/latest) and install it:
