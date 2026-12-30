@@ -698,6 +698,47 @@ class RawIdsHidden(unittest.TestCase):
             self.assertNotIn("variants", wt.localize_highlight(line, lang))
 
 
+class HomePage(unittest.TestCase):
+    def _res(self, sha, date, hl, new=None):
+        d = {"__highlights__": hl}
+        if new:
+            d["__new__"] = new
+        return {"commit": {"sha": sha, "date": date, "message": sha}, "details": d}
+
+    def test_summary(self):
+        import wt_datamine_home as home
+        cache = {"a": self._res("a", "2026-12-20T00:00:00Z", ["🎯 old"]),
+                 "b": self._res("b", "2026-12-28T00:00:00Z",
+                                ["📈 BR penalties: x", "💰 budget", "📣 New banner: Sledge (2026-12-23 → 2027-01-02); Gone (2026-01-01 → 2026-01-02)"])}
+        s = home.home_summary(cache, "2026-12-25T00:00:00Z", "2026-12-30")
+        self.assertTrue(s["is_new"])
+        self.assertEqual([l for l, _ in s["notable"]], ["💰 budget"])
+        self.assertEqual(len(s["br"]), 1)
+        self.assertEqual([b[0] for b in s["banners"]], ["Sledge"])
+        first = home.home_summary(cache, "", "2026-12-30")
+        self.assertFalse(first["is_new"])
+        self.assertEqual(first["count"], 2)
+        self.assertEqual(home.home_summary({}, "", "2026-12-30")["count"], 0)
+        self.assertEqual(home.topics(cache["b"]["details"]), ["topic_br", "topic_economy"])
+
+
+class Dumps49And50(unittest.TestCase):
+    def test_target_priorities(self):
+        out = {"2 vehicles / units with the same change": ["added heightAbove settings: SurfaceRange [-10, 25]", "applies to: Buk, Sky Sabre"],
+               "US Destroyer Halsey": ["added heightAboveSurfaceRange: [60, 100000]"]}
+        hl = wt.build_highlights([], {}, {}, {}, [], {}, out)
+        self.assertIn("🎯 Target priorities changed (air defence): ×3 (Buk, Sky Sabre, US Destroyer Halsey)", hl)
+
+    def test_budget_and_drones(self):
+        files = [{"path": "char.vromfs.bin_u/config/warpoints.blkx", "patch": '"def_ground_kill_wp_budget": {\n-    "max_players": 14,\n+    "max_players": 0,'},
+                 {"path": "x/drone_launcher.das", "patch": '+    set(init, "unit__ownsUnitId", true)'}]
+        hl = wt.build_highlights(files, {}, {}, {}, [], {}, {})
+        self.assertIn("💰 Ground kill SL budget, max players: 14 → 0", hl)
+        for line in hl:
+            for lang in ("fr", "it", "es", "de", "ru"):
+                self.assertNotEqual(wt.localize_highlight(line, lang), line)
+
+
 class Dump48(unittest.TestCase):
     def _hl(self, out):
         return wt.build_highlights([], {}, {}, {}, [], {}, out)
@@ -854,6 +895,30 @@ class I18n(unittest.TestCase):
         used = set(re.findall(r'progress\([^"\n]*"(p_[a-z]+)"', src))
         self.assertTrue(used)
         self.assertEqual(sorted(k for k in used if k not in gui_strings()["en"]), [])
+
+
+class Dumps51And52(unittest.TestCase):
+    def setUp(self):
+        self.w = load_engine()
+
+    def test_voice_warnings_by_category(self):
+        old = {"targetTypes": {"vws_attack_sam": {"group": ["SAM"]}}}
+        new = {"targetTypes": {"vws_attack_sam": {"group": ["GSR", "SAM", "J-11", "J-11 LAUNCH"]}}}
+        self.assertEqual(self.w._voice_warnings(old, new), "🔊 New RWR voice warnings: attack SAM: GSR, J-11")
+
+    def test_voice_warnings_removal_keeps_full_diff(self):
+        old = {"targetTypes": {"vws_attack_sam": {"group": ["SAM", "X"]}}}
+        new = {"targetTypes": {"vws_attack_sam": {"group": ["SAM", "GSR"]}}}
+        self.assertEqual(self.w._voice_warnings(old, new), "")
+
+    def test_helmet_sight_range(self):
+        hl = self.w._hl_sensors_techtree({"Sensor: su_ols": ["added hmd: range1 20 km", "removed hmd: range1 25 km"]})
+        self.assertIn("📡 Helmet sight range: su_ols: 25 → 20 km", hl)
+
+    def test_loading_screen(self):
+        files = [{"path": "mis.vromfs.bin_u/loadingbg/login_layer_x.blkx", "status": "added"},
+                 {"path": "lang.vromfs.bin_u/lang/menu.csv", "patch": '+"loading_bg/login_layer_x";"Santa";"Noel"'}]
+        self.assertEqual(self.w._hl_patch_facts(files), ["🖼️ New loading screen: Santa"])
 
 
 if __name__ == "__main__":

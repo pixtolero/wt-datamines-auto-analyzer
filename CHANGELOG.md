@@ -2,6 +2,16 @@
 
 All notable changes to this project. Format based on [Keep a Changelog](https://keepachangelog.com/), versions follow [Semantic Versioning](https://semver.org/): the version number lives in `wt_datamine_watch.py` (`__version__`), is shown in the About window and by `wt-datamines-watch --version`.
 
+## [1.7.0] - 2026-12-30
+
+### Added
+- Home page in the app: changes since your last visit, recent new vehicles, BR and penalties, current events, game versions and watch state, and the app's own news.
+
+### Changed
+- The commit list says what a commit is about (vehicles, BR, weapons…) instead of a number of sections.
+- Dumps 2.63.0.49 and .50: `🎯` air defence target priorities, `💰` max players of the ground kill SL budget, `🛸` launched drones get their own unit ID.
+- Dumps 2.63.0.51 and .52: `📡` helmet sight range changes, `🔊` new RWR voice warnings by category (instead of the raw lists), `🖼️` new loading screens (no longer reported as mission files).
+
 ## [1.6.2] - 2026-12-28
 
 ### Fixed

@@ -80,7 +80,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.6.2"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.7.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -247,7 +247,7 @@ DETAIL_PATH_RE = re.compile(
     r"|game\.vromfs\.bin_u/.*\.(?:das|nut)$"
     r"|(?:regional-)?lang\.vromfs\.bin_u/lang/[^/]+\.csv$"
     r"|regional\.vromfs\.bin_u/.*\.blkx?$"
-    r"|char\.vromfs\.bin_u/config/(?:game_settings|unlocks)\.blkx$"
+    r"|char\.vromfs\.bin_u/config/(?:game_settings|unlocks|warpoints)\.blkx$"
     r"|version$)")
 
 # Readable names for the technical keys most often touched by balance changes.
@@ -2969,6 +2969,34 @@ def _snd_changes(old, new, trail: tuple = ()) -> list:
     return items
 
 
+def _voice_warnings(old, new) -> str:
+    """RWR voice warning categories that gained target types, as one readable line ("" when
+    anything else changed in the section, so that nothing gets hidden)."""
+    if not (isinstance(old, dict) and isinstance(new, dict)):
+        return ""
+    a, b = old.get("targetTypes"), new.get("targetTypes")
+    if not (isinstance(a, dict) and isinstance(b, dict) and a.keys() == b.keys()
+            and {k: v for k, v in old.items() if k != "targetTypes"} == {k: v for k, v in new.items() if k != "targetTypes"}):
+        return ""
+    bits = []
+    for cat in a:
+        if a[cat] == b[cat]:
+            continue
+        x, y = a[cat], b[cat]
+        if not (isinstance(x, dict) and isinstance(y, dict) and x.keys() == y.keys()):
+            return ""
+        x_g, y_g = x.get("group"), y.get("group")
+        if not (isinstance(x_g, list) and isinstance(y_g, list) and set(x_g) <= set(y_g)
+                and all(x[k] == y[k] for k in x if k != "group")):
+            return ""
+        added = [t for t in y_g if t not in x_g]
+        added = [t for t in added if not (t.endswith(" LAUNCH") and t[:-7] in added)]
+        if added:
+            label = re.sub(r"\bsam\b", "SAM", cat.replace("vws_", "").replace("_", " "))
+            bits.append(f"{label}: {', '.join(added)}")
+    return "🔊 New RWR voice warnings: " + " · ".join(bits) if bits else ""
+
+
 def sound_studio_diff(old: dict, new: dict) -> list:
     """🔊 lines describing sound_studio.blkx between two versions: new / removed sound definitions with their
     path and events, new / removed settings, then every change inside the sections that exist on both sides."""
@@ -2984,6 +3012,10 @@ def sound_studio_diff(old: dict, new: dict) -> list:
                       + _snd_join([f"{k} = {_snd_val(src[k])}" for k in sets]))
     for k in old:
         if k in new and old[k] != new[k]:
+            voice = _voice_warnings(old[k], new[k]) if k == "voiceWarning" else ""
+            if voice:
+                hl.append(voice)
+                continue
             if isinstance(old[k], dict) and isinstance(new[k], dict):
                 items = _snd_changes(old[k], new[k])
             else:
@@ -3277,6 +3309,16 @@ def _hl_sensors_techtree(out: dict) -> list:
         hl.append("📡 Sensors changed: " + "; ".join(
             (f"{len(set(v))} sensors ({', '.join(list(dict.fromkeys(v))[:3])}, +{len(set(v)) - 3})" if len(set(v)) > 5
              else ", ".join(list(dict.fromkeys(v))[:4])) + f": {k}" for k, v in list(chg.items())[:6]))
+    hmd: dict = {}
+    for subj, notes in out.items():
+        names = [x.replace("Sensor: ", "") for x in subj.split(", ") if x.startswith("Sensor: ")]
+        old_, new_ = ([m.group(1) for n_ in notes
+                       for m in [re.match(rf"^{word} hmd: range\d* ([\d.]+) km$", n_)] if m] for word in ("removed", "added"))
+        if names and len(old_) == 1 and len(new_) == 1 and old_ != new_:
+            hmd.setdefault((old_[0], new_[0]), []).extend(names)
+    if hmd:
+        hl.append("📡 Helmet sight range: " + "; ".join(
+            f"{', '.join(dict.fromkeys(v))}: {a} → {b} km" for (a, b), v in hmd.items()))
     if sens_n or band_n:
         bits = []
         if sens_n:
@@ -3757,6 +3799,20 @@ def _hl_vehicle_features(out: dict, new_v: dict, new_names: set | None, veh_skip
         hl.append("🛡️ Active protection added: " + "; ".join(f"{', '.join(dict.fromkeys(v))} ({k})" for k, v in aps.items()))
     if nav:
         hl.append("🚢 Naval features: " + "; ".join(f"{', '.join(dict.fromkeys(v))}: {k}" for k, v in nav.items()))
+    # Air-defence target priorities (which targets the automatic aiming picks first)
+    prio: list = []
+    for subj, notes in out.items():
+        if subj.startswith("__") or not any(re.search(r"heightAbove(SurfaceRange\b| settings: SurfaceRange)", n) for n in notes):
+            continue
+        if re.match(r"^\d+ (vehicles|units)", subj):
+            names_ = next((n[len("applies to: "):] for n in notes if n.startswith("applies to: ")), "")
+        else:
+            names_ = subj
+        prio.extend(x.strip("▄◄ ") for x in names_.split(", ") if x.strip() and not x.strip().endswith(" AI"))
+    prio = list(dict.fromkeys(prio))
+    if prio:
+        hl.append(f"🎯 Target priorities changed (air defence): ×{len(prio)} ({', '.join(prio[:6])}"
+                  f"{f', +{len(prio) - 6}' if len(prio) > 6 else ''})")
     # Radar ids (N001, N011R…) added to the threat lists of the radar warning receivers carried by aircraft
     radar_add: dict = {}
     for subj, notes in out.items():
@@ -3843,7 +3899,7 @@ def _hl_cosmetics(out: dict, hl: list, ev_titles: list) -> list:
     if hidden:
         new_hl.append("🛒 Hidden unless owned or Marketplace is available: " + ", ".join(hidden[:8]))
     new_mis = [m_.group(1) for r_ in out.get("Missions", []) for m_ in [re.match(r"^(\w+): added mission file", r_)]
-               if m_ and not re.search(r"(^template_|_template$|_part$)", m_.group(1))]
+               if m_ and not m_.group(1).startswith("login_layer") and not re.search(r"(^template_|_template$|_part$)", m_.group(1))]
     if new_mis:
         new_hl.append("🎯 New mission files: " + ", ".join(new_mis[:8]) + (f" (+{len(new_mis) - 8})" if len(new_mis) > 8 else ""))
     for nm_ in out.get("Popups", []):
@@ -3924,6 +3980,31 @@ def _hl_new_texts(out: dict, hl: list, ev_titles: list) -> list:
     if txt_bits:
         hl_out.append("📝 New texts: " + "; ".join(txt_bits))
     return hl_out
+
+
+def _hl_patch_facts(files: list) -> list:
+    """Facts read straight from a patch, for files that have no section of their own."""
+    res = []
+    for f in files:
+        path, patch = f.get("path") or f.get("filename") or "", f.get("patch") or ""
+        if path.endswith("config/warpoints.blkx") and "def_ground_kill_wp_budget" in patch:
+            pairs = re.findall(r'(?m)^-\s+"max_players": (\d+),?\n\+\s+"max_players": (\d+)', patch)
+            if pairs:
+                res.append(f"💰 Ground kill SL budget, max players: {' / '.join(p[0] for p in pairs)} → "
+                           f"{' / '.join(dict.fromkeys(p[1] for p in pairs))}")
+        if path.endswith("drone_launcher.das") and re.search(r'(?m)^\+.*"unit__ownsUnitId", true', patch):
+            res.append("🛸 Launched drones now get their own unit ID")
+    lang = "\n".join(f.get("patch") or "" for f in files
+                     if str(f.get("path") or f.get("filename") or "").endswith("lang/menu.csv"))
+    screens = []
+    for f in files:
+        m = re.search(r"^mis\.vromfs\.bin_u/loadingbg/(\w+)\.blkx$", f.get("path") or f.get("filename") or "")
+        if m and f.get("status") == "added":
+            name = re.search(rf'(?m)^\+"loading_bg/{m.group(1)}";"([^"]+)"', lang)
+            screens.append(name.group(1) if name else m.group(1))
+    if screens:
+        res.append("🖼️ New loading screen: " + ", ".join(screens))
+    return res
 
 
 def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_items: list,
@@ -4008,7 +4089,9 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     low = [l for l in models if not l.startswith("🚂")]                              # models: after new vehicles
     k = sum(1 for l in hl if l.startswith("🆕"))
     hl[k:k] = low
-    return top + hl
+    hl_ = top + hl
+    hl_.extend(_hl_patch_facts(files))
+    return hl_
 
 
 def unlock_notes(patch: str) -> list:

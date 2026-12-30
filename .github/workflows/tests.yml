@@ -19,7 +19,7 @@ jobs:
           python-version: "3.12"
       - run: pip install -r requirements.txt
       - name: Syntax check (engine, GUI, tray)
-        run: python -m py_compile wt_datamine_watch.py wt_datamine_gui.py wt_datamine_tray.py
+        run: python -m py_compile wt_datamine_watch.py wt_datamine_gui.py wt_datamine_tray.py wt_datamine_home.py
       - name: Unit tests
         run: python -m unittest discover -s tests -v
 

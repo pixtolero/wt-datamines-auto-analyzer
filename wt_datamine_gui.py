@@ -22,6 +22,7 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import wt_datamine_home as home
 import wt_datamine_watch as wt  # noqa: E402
 
 import gi  # noqa: E402
@@ -37,12 +38,12 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = {   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "en": "<p>Fewer, more relevant highlights.</p><ul><li>Highlights translated into the interface language (Discord too)</li><li>Search the other analysed commits (history kept between sessions)</li><li>Missions, aircraft features, reworked vehicles, tech tree moves and loadout changes</li><li>Discord: send the highlights as a PNG image instead of embeds</li><li>Update check, GitHub token, notification categories</li><li>Economy summary; weapons and modifications by their in-game names</li><li>Export all the highlights as Markdown, a clipboard image or a PNG file</li></ul>",
-    "fr": "<p>Des highlights moins nombreux et plus pertinents.</p><ul><li>Highlights traduits dans la langue de l'interface (Discord aussi)</li><li>Recherche dans les autres commits analysés (historique conservé entre les sessions)</li><li>Missions, caractéristiques d'avions, véhicules retravaillés, arbre technologique et chargements</li><li>Discord : envoi des highlights en image PNG au lieu des embeds</li><li>Vérification des mises à jour, jeton GitHub, catégories de notification</li><li>Synthèse de l'économie ; armes et modifications avec leurs noms en jeu</li><li>Export de tous les highlights en Markdown, image dans le presse-papiers ou fichier PNG</li></ul>",
-    "it": "<p>Highlight meno numerosi e più rilevanti.</p><ul><li>Highlight tradotti nella lingua dell'interfaccia (anche su Discord)</li><li>Ricerca negli altri commit analizzati (cronologia conservata tra le sessioni)</li><li>Missioni, caratteristiche degli aerei, veicoli rielaborati, albero tecnologico e configurazioni</li><li>Discord: invio degli highlight come immagine PNG invece degli embed</li><li>Controllo aggiornamenti, token GitHub, categorie di notifica</li><li>Riepilogo dell'economia; armi e modifiche con i nomi del gioco</li><li>Esporta tutti gli highlight in Markdown, immagine negli appunti o file PNG</li></ul>",
-    "es": "<p>Highlights menos numerosos y más relevantes.</p><ul><li>Highlights traducidos al idioma de la interfaz (también en Discord)</li><li>Búsqueda en los demás commits analizados (historial conservado entre sesiones)</li><li>Misiones, características de aviones, vehículos reelaborados, árbol tecnológico y configuraciones</li><li>Discord: envío de los highlights como imagen PNG en lugar de embeds</li><li>Comprobación de actualizaciones, token de GitHub, categorías de notificación</li><li>Resumen de economía; armas y modificaciones con sus nombres del juego</li><li>Exporta todos los highlights como Markdown, imagen en el portapapeles o archivo PNG</li></ul>",
-    "ru": "<p>Меньше хайлайтов, но важнее.</p><ul><li>Хайлайты переведены на язык интерфейса (в Discord тоже)</li><li>Поиск по другим проанализированным коммитам (история сохраняется между сеансами)</li><li>Миссии, особенности самолётов, переработанная техника, дерево исследований и наборы вооружения</li><li>Discord: отправка хайлайтов картинкой PNG вместо эмбедов</li><li>Проверка обновлений, токен GitHub, категории уведомлений</li><li>Сводка по экономике; вооружение и модификации с игровыми названиями</li><li>Экспорт всех хайлайтов в Markdown, изображением в буфер или файлом PNG</li></ul>",
-    "de": "<p>Weniger, aber relevantere Highlights.</p><ul><li>Highlights in der Sprache der Oberfläche (auch auf Discord)</li><li>Suche in den anderen analysierten Commits (Verlauf bleibt zwischen Sitzungen erhalten)</li><li>Missionen, Flugzeugmerkmale, überarbeitete Fahrzeuge, Technologiebaum und Beladungen</li><li>Discord: Highlights als PNG-Bild statt Embeds senden</li><li>Update-Prüfung, GitHub-Token, Benachrichtigungskategorien</li><li>Wirtschaftsübersicht; Waffen und Modifikationen mit Spielnamen</li><li>Alle Highlights als Markdown, Zwischenablage-Bild oder PNG-Datei exportieren</li></ul>",
+    "en": "<p>Fewer, more relevant highlights.</p><ul><li>Home page: what changed since your last visit</li><li>Highlights translated into the interface language (Discord too)</li><li>Search the other analysed commits (history kept between sessions)</li><li>Missions, aircraft features, reworked vehicles, tech tree moves and loadout changes</li><li>Discord: send the highlights as a PNG image instead of embeds</li><li>Update check, GitHub token, notification categories</li><li>Economy summary; weapons and modifications by their in-game names</li><li>Export all the highlights as Markdown, a clipboard image or a PNG file</li></ul>",
+    "fr": "<p>Des highlights moins nombreux et plus pertinents.</p><ul><li>Page d'accueil : ce qui a changé depuis ta dernière visite</li><li>Highlights traduits dans la langue de l'interface (Discord aussi)</li><li>Recherche dans les autres commits analysés (historique conservé entre les sessions)</li><li>Missions, caractéristiques d'avions, véhicules retravaillés, arbre technologique et chargements</li><li>Discord : envoi des highlights en image PNG au lieu des embeds</li><li>Vérification des mises à jour, jeton GitHub, catégories de notification</li><li>Synthèse de l'économie ; armes et modifications avec leurs noms en jeu</li><li>Export de tous les highlights en Markdown, image dans le presse-papiers ou fichier PNG</li></ul>",
+    "it": "<p>Highlight meno numerosi e più rilevanti.</p><ul><li>Pagina iniziale: cosa è cambiato dalla tua ultima visita</li><li>Highlight tradotti nella lingua dell'interfaccia (anche su Discord)</li><li>Ricerca negli altri commit analizzati (cronologia conservata tra le sessioni)</li><li>Missioni, caratteristiche degli aerei, veicoli rielaborati, albero tecnologico e configurazioni</li><li>Discord: invio degli highlight come immagine PNG invece degli embed</li><li>Controllo aggiornamenti, token GitHub, categorie di notifica</li><li>Riepilogo dell'economia; armi e modifiche con i nomi del gioco</li><li>Esporta tutti gli highlight in Markdown, immagine negli appunti o file PNG</li></ul>",
+    "es": "<p>Highlights menos numerosos y más relevantes.</p><ul><li>Página de inicio: qué ha cambiado desde tu última visita</li><li>Highlights traducidos al idioma de la interfaz (también en Discord)</li><li>Búsqueda en los demás commits analizados (historial conservado entre sesiones)</li><li>Misiones, características de aviones, vehículos reelaborados, árbol tecnológico y configuraciones</li><li>Discord: envío de los highlights como imagen PNG en lugar de embeds</li><li>Comprobación de actualizaciones, token de GitHub, categorías de notificación</li><li>Resumen de economía; armas y modificaciones con sus nombres del juego</li><li>Exporta todos los highlights como Markdown, imagen en el portapapeles o archivo PNG</li></ul>",
+    "ru": "<p>Меньше хайлайтов, но важнее.</p><ul><li>Главная страница: что изменилось с вашего последнего визита</li><li>Хайлайты переведены на язык интерфейса (в Discord тоже)</li><li>Поиск по другим проанализированным коммитам (история сохраняется между сеансами)</li><li>Миссии, особенности самолётов, переработанная техника, дерево исследований и наборы вооружения</li><li>Discord: отправка хайлайтов картинкой PNG вместо эмбедов</li><li>Проверка обновлений, токен GitHub, категории уведомлений</li><li>Сводка по экономике; вооружение и модификации с игровыми названиями</li><li>Экспорт всех хайлайтов в Markdown, изображением в буфер или файлом PNG</li></ul>",
+    "de": "<p>Weniger, aber relevantere Highlights.</p><ul><li>Startseite: was sich seit deinem letzten Besuch geändert hat</li><li>Highlights in der Sprache der Oberfläche (auch auf Discord)</li><li>Suche in den anderen analysierten Commits (Verlauf bleibt zwischen Sitzungen erhalten)</li><li>Missionen, Flugzeugmerkmale, überarbeitete Fahrzeuge, Technologiebaum und Beladungen</li><li>Discord: Highlights als PNG-Bild statt Embeds senden</li><li>Update-Prüfung, GitHub-Token, Benachrichtigungskategorien</li><li>Wirtschaftsübersicht; Waffen und Modifikationen mit Spielnamen</li><li>Alle Highlights als Markdown, Zwischenablage-Bild oder PNG-Datei exportieren</li></ul>",
 }
 APP_URL = "https://github.com/pixtolero/wt-datamines-auto-analyzer"
 START_HIDDEN = False          # set by --background: start without showing the window
@@ -759,7 +760,9 @@ class CommitRow(Adw.ActionRow):
             self.chip.add_css_class("dim")
         elif res["interesting"]:
             n = len(res["found"]) + len([k for k in res["details"] if not k.startswith("__")])
-            self.chip.set_label(tr("chip_sections_1" if n == 1 else "chip_sections_n", n=n))
+            about = home.topics(res["details"])
+            self.chip.set_label(" · ".join(tr(k) for k in about) if about
+                                else tr("chip_sections_1" if n == 1 else "chip_sections_n", n=n))
             self.chip.remove_css_class("dim")
         else:
             self.chip.set_label(tr("chip_nothing"))
@@ -782,6 +785,10 @@ class Window(Adw.ApplicationWindow):
         self.lock = threading.Lock()
 
         self._groups: list = []
+        self._home_groups: list = []
+        self._home_asked: set = set()
+        cfg = load_config()
+        self._last_visit = cfg.get("home_last_visit", "")     # as it was when this session started
         self.versions: dict = {}
         self.connect("close-request", self._on_close_request)
         self._build_ui()
@@ -830,6 +837,8 @@ class Window(Adw.ApplicationWindow):
             if sel in self.rows:
                 self.listbox.select_row(self.rows[sel])
             self._render(res)
+        else:
+            self.show_home(switch=False)
         self._update_status()
 
     # ---- sidebar ------------------------------------------------------- #
@@ -874,6 +883,11 @@ class Window(Adw.ApplicationWindow):
         flt.add_css_class("boxed-list")
         flt.append(self.filter_row)
         box.append(flt)
+
+        home_btn = Gtk.Button(child=Adw.ButtonContent(icon_name="go-home-symbolic", label=tr("home")),
+                              margin_start=12, margin_end=12, margin_top=4)
+        home_btn.connect("clicked", lambda *_: self.show_home())
+        box.append(home_btn)
 
         self.listbox = Gtk.ListBox(selection_mode=Gtk.SelectionMode.SINGLE)
         self.listbox.add_css_class("navigation-sidebar")
@@ -934,6 +948,9 @@ class Window(Adw.ApplicationWindow):
         self.stack.add_named(self.spinner, "loading")
         self.page = Adw.PreferencesPage()
         self.stack.add_named(self.page, "detail")
+        self.home_page = Adw.PreferencesPage()
+        self.stack.add_named(self.home_page, "home")
+        self._home_groups = []
         view.set_content(self.stack)
         return Adw.NavigationPage(title=tr("pick_commit"), child=view)
 
@@ -961,8 +978,9 @@ class Window(Adw.ApplicationWindow):
             self.listbox.prepend(row)
         self._add_history_rows()
         self.last_poll = time.time()
-        if self.listbox.get_selected_row() is None and commits:
-            self.listbox.select_row(self.rows[commits[0]["sha"]])
+        if self.stack.get_visible_child_name() in (None, "empty"):
+            self.show_home(switch=False)
+        self._home_fill(commits)
 
     def _save_history(self):
         snap = dict(self.cache)
@@ -992,6 +1010,7 @@ class Window(Adw.ApplicationWindow):
         self.versions = {k: v or self.versions.get(k) for k, v in versions.items()}
         self._check_version_changes()
         self._update_versions()
+        self._refresh_home()
 
     def _check_version_changes(self):
         """Notify when dev / WiP live / Regular live moved since the last run (stored in the config)."""
@@ -1039,6 +1058,127 @@ class Window(Adw.ApplicationWindow):
         self.show_commit(row.commit)
         self.split.set_show_content(True)
 
+    # ---- home page ------------------------------------------------------ #
+    def show_home(self, switch: bool = True):
+        self.current = None
+        self.listbox.unselect_all()
+        self.title.set_title(tr("home"))
+        self.title.set_subtitle("")
+        for b in (self.discord_btn, self.copy_btn, self.open_btn):
+            b.set_sensitive(False)
+        self.stack.set_visible_child_name("home")
+        self._refresh_home()
+        if switch:
+            self.split.set_show_content(True)
+
+    def _home_fill(self, commits):
+        """Analyse the newest commits (3 at most) so the home page has something to say, and remember the visit."""
+        if not commits:
+            return
+        cfg = load_config()
+        cfg["home_last_visit"] = max(c.get("date", "") for c in commits)
+        save_config(cfg)
+        todo = [c for c in commits[:3] if c["sha"] not in self.cache and c["sha"] not in self._home_asked]
+        self._home_asked.update(c["sha"] for c in todo)
+        if not todo:
+            return
+
+        def work():
+            for c in todo:
+                res = analyze(c["sha"], c)
+                if res is None:
+                    break
+                GLib.idle_add(self._cache_result, c["sha"], res)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _home_group(self, title: str, description: str = ""):
+        g = Adw.PreferencesGroup(title=GLib.markup_escape_text(title),
+                                 description=GLib.markup_escape_text(description))
+        self.home_page.add(g)
+        self._home_groups.append(g)
+        return g
+
+    def _home_row(self, text: str, commit: dict | None = None, subtitle: str = ""):
+        r = Adw.ActionRow(title=GLib.markup_escape_text(text), subtitle=GLib.markup_escape_text(subtitle))
+        r.set_title_lines(3)
+        if commit:
+            r.set_activatable(True)
+            r.add_suffix(Gtk.Label(label=commit["message"] or commit["sha"][:7], css_classes=["dim-label"]))
+            r.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+            r.connect("activated", lambda *_a, c=commit: self._open_from_home(c))
+        return r
+
+    def _open_from_home(self, commit: dict):
+        row = self.rows.get(commit["sha"])
+        if row:
+            self.listbox.select_row(row)
+        else:
+            self.show_commit(commit)
+
+    def _dismiss_news(self, _btn):
+        cfg = load_config()
+        cfg["seen_version"] = APP_VERSION
+        save_config(cfg)
+        self._refresh_home()
+
+    def _refresh_home(self):
+        if not hasattr(self, "home_page"):
+            return
+        for g in self._home_groups:
+            self.home_page.remove(g)
+        self._home_groups = []
+        data = home.home_summary(self.cache, self._last_visit, time.strftime("%Y-%m-%d"))
+        line_text = lambda l: wt.localize_highlight(l, _lang)
+
+        if load_config().get("seen_version") != APP_VERSION:
+            g = self._home_group(tr("home_news", v=APP_VERSION))
+            r = self._home_row(tr("home_news_text"))
+            r.set_title_lines(0)
+            r.add_css_class("highlight")
+            close = Gtk.Button(icon_name="window-close-symbolic", valign=Gtk.Align.CENTER, css_classes=["flat"])
+            close.connect("clicked", self._dismiss_news)
+            r.add_suffix(close)
+            g.add(r)
+
+        if not data["count"]:
+            self._home_group(tr("home_since"), tr("home_nothing"))
+        else:
+            span = tr("home_range", n=data["count"], a=data["first"]["message"], b=data["last"]["message"])
+            g = self._home_group(tr("home_since" if data["is_new"] else "home_recent"), span)
+            for line, c in data["notable"]:
+                g.add(self._home_row(line_text(line), c))
+
+        if data["vehicle_results"]:
+            g = self._home_group(tr("home_vehicles"))
+            shown = 0
+            for res in data["vehicle_results"]:
+                for name, facts in parse_new_vehicles(res["details"].get("__new__")):
+                    if shown == 8:
+                        break
+                    g.add(self._home_row(name, res["commit"], " · ".join(f.replace("BR: ", "BR ") for f in facts[:3])))
+                    shown += 1
+        for key, items in (("home_br", data["br"]),):
+            if items:
+                g = self._home_group(tr(key))
+                for line, c in items:
+                    g.add(self._home_row(line_text(line), c))
+        if data["banners"]:
+            g = self._home_group(tr("home_events"))
+            for name, start, end, c in data["banners"]:
+                g.add(self._home_row(name, c, f"{start} → {end}"))
+
+        g = self._home_group(tr("home_status"))
+        for key, short in (("v_dev", "dev"), ("v_wip", "wip"), ("v_reg", "reg")):
+            r = Adw.ActionRow(title=GLib.markup_escape_text(tr(key)))
+            r.add_suffix(Gtk.Label(label=self.versions.get(short) or "?", selectable=True))
+            g.add(r)
+        g.add(self._home_row(tr("watch_on") if self.running else tr("watch_off"), None,
+                             tr("disc_on") if wt.DISCORD_WEBHOOK_URL else tr("disc_off")))
+        about = Adw.ActionRow(title=GLib.markup_escape_text(tr("home_version", v=APP_VERSION)), activatable=True,
+                              action_name="app.about")
+        about.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        g.add(about)
+
     # ---- showing a commit ---------------------------------------------- #
     def show_commit(self, commit: dict):
         sha = commit["sha"]
@@ -1076,12 +1216,16 @@ class Window(Adw.ApplicationWindow):
         if row:
             row.set_result(res)
             self.listbox.invalidate_filter()
+        if self.stack.get_visible_child_name() == "home":
+            self._refresh_home()
+            return
         sel = self.listbox.get_selected_row()
         if (sel and sel.commit["sha"] == sha) or (self.current and self.current["commit"]["sha"] == sha) or sel is None:
             self._render(res)
 
     def _render(self, res: dict):
         self.current = res
+        self.stack.set_visible_child_name("detail")
         self._hl_cards, self._sections_render = [], None
         for g in list(getattr(self, "_groups", [])):
             self.page.remove(g)
@@ -1650,6 +1794,7 @@ class Window(Adw.ApplicationWindow):
         if row:
             row.set_result(res)
             self.listbox.invalidate_filter()
+        self._refresh_home()
 
     def _notify(self, res):
         if not should_notify(res):
