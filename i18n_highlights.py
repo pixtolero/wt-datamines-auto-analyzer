@@ -208,6 +208,9 @@ for _l, _d in _MORE2_HL.items():
     HL_TEXT[_l].update(_d)
 _MORE3_HL = {
     "fr": {
+        "PRE-ORDER pack: ": "Pack en précommande : ",
+        " — reward title: ": " — titre en récompense : ",
+        " new pack/bonus entitlement(s): ": " nouveaux droits (packs/bonus) : ",
         "Max speed changed (gear ratios): ": "Vitesse max modifiée (rapports de boîte) : ",
         " — forward ≈ ": " — avant ≈ ",
         ", reverse ≈ ": ", marche arrière ≈ ",
@@ -257,6 +260,9 @@ _MORE3_HL = {
         " vehicles: ": " véhicules : ",
     },
     "it": {
+        "PRE-ORDER pack: ": "Pacchetto in preordine: ",
+        " — reward title: ": " — titolo in premio: ",
+        " new pack/bonus entitlement(s): ": " nuovi diritti (pacchetti/bonus): ",
         "Max speed changed (gear ratios): ": "Velocità max modificata (rapporti del cambio): ",
         " — forward ≈ ": " — avanti ≈ ",
         ", reverse ≈ ": ", retromarcia ≈ ",
@@ -306,6 +312,9 @@ _MORE3_HL = {
         " vehicles: ": " veicoli: ",
     },
     "es": {
+        "PRE-ORDER pack: ": "Paquete en preventa: ",
+        " — reward title: ": " — título de recompensa: ",
+        " new pack/bonus entitlement(s): ": " nuevos derechos (paquetes/bonificaciones): ",
         "Max speed changed (gear ratios): ": "Velocidad máx. modificada (relaciones de marcha): ",
         " — forward ≈ ": " — adelante ≈ ",
         ", reverse ≈ ": ", marcha atrás ≈ ",
@@ -355,6 +364,9 @@ _MORE3_HL = {
         " vehicles: ": " vehículos: ",
     },
     "de": {
+        "PRE-ORDER pack: ": "Vorbestellerpaket: ",
+        " — reward title: ": " — Belohnungstitel: ",
+        " new pack/bonus entitlement(s): ": " neue Paket-/Bonusberechtigungen: ",
         "Max speed changed (gear ratios): ": "Höchstgeschwindigkeit geändert (Getriebeübersetzung): ",
         " — forward ≈ ": " — vorwärts ≈ ",
         ", reverse ≈ ": ", rückwärts ≈ ",
@@ -404,6 +416,9 @@ _MORE3_HL = {
         " vehicles: ": " Fahrzeuge: ",
     },
     "ru": {
+        "PRE-ORDER pack: ": "Набор предзаказа: ",
+        " — reward title: ": " — титул в награду: ",
+        " new pack/bonus entitlement(s): ": " новых прав на наборы или бонусы: ",
         "Max speed changed (gear ratios): ": "Макс. скорость изменена (передаточные числа): ",
         " — forward ≈ ": " — вперёд ≈ ",
         ", reverse ≈ ": ", назад ≈ ",
