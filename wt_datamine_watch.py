@@ -80,7 +80,7 @@ import requests
 # Configuration                                                               #
 # --------------------------------------------------------------------------- #
 
-__version__ = "1.7.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
+__version__ = "1.8.0"   # single source of truth: GUI, --version and releases (see CHANGELOG.md)
 
 REPO = "gszabi99/War-Thunder-Datamine"
 BRANCH = "master"
@@ -247,7 +247,7 @@ DETAIL_PATH_RE = re.compile(
     r"|game\.vromfs\.bin_u/.*\.(?:das|nut)$"
     r"|(?:regional-)?lang\.vromfs\.bin_u/lang/[^/]+\.csv$"
     r"|regional\.vromfs\.bin_u/.*\.blkx?$"
-    r"|char\.vromfs\.bin_u/config/(?:game_settings|unlocks|warpoints)\.blkx$"
+    r"|char\.vromfs\.bin_u/config/(?:game_settings|unlocks|warpoints|modifications)\.blkx$"
     r"|version$)")
 
 # Readable names for the technical keys most often touched by balance changes.
@@ -2003,6 +2003,15 @@ def _pretty_id(stem: str) -> str:
                     for w in stem.replace("-", "_").split("_"))
 
 
+def _sensor_name(sha: str, ident: str) -> str:
+    """The "name" a sensor file gives itself (N035, SPO-150…), else its id."""
+    for line in raw_lines(sha, f"aces.vromfs.bin_u/gamedata/sensors/{ident}.blkx") or []:
+        m = re.match(r'^  "name": "([^"]+)"', line)
+        if m:
+            return m.group(1)
+    return ident
+
+
 def unit_display_names(ids: list, sha: str) -> dict:
     """{id: English display name} from units.csv at the commit (best effort)."""
     base = lambda i: re.sub(r"_(fcs|radar|turret|early_fcs)$", "", i)
@@ -3318,7 +3327,7 @@ def _hl_sensors_techtree(out: dict) -> list:
             hmd.setdefault((old_[0], new_[0]), []).extend(names)
     if hmd:
         hl.append("📡 Helmet sight range: " + "; ".join(
-            f"{', '.join(dict.fromkeys(v))}: {a} → {b} km" for (a, b), v in hmd.items()))
+            f"{', '.join('{{s:%s}}' % s_ for s_ in dict.fromkeys(v))}: {a} → {b} km" for (a, b), v in hmd.items()))
     if sens_n or band_n:
         bits = []
         if sens_n:
@@ -3435,7 +3444,7 @@ def _hl_missions(out: dict) -> list:
     return hl
 
 
-def _hl_weapons_rebalanced(out: dict) -> list:
+def _hl_weapons_rebalanced(out: dict, new: set = frozenset()) -> list:
     """Weapons whose behaviour changed, grouped by identical change."""
     hl: list = []
     wkey = re.compile(r"^(lockMode|rangeBand\d|rangeMax|rangeMin|launchAngleMax|timeToGain\d|timeTableCorrection|"
@@ -3444,6 +3453,8 @@ def _hl_weapons_rebalanced(out: dict) -> list:
     for subj, notes in out.items():
         if not subj.startswith("Weapon: "):
             continue
+        if all(re.sub(r"^Weapon: |_default$", "", x.strip()) in new for x in subj.split(", ")):
+            continue                              # a brand-new modification: nothing to compare it with
         keep = [n for n in notes if wkey.match(n.split(" ", 1)[0].rstrip(":")) or wkey.match(n.split(" ", 2)[1] if n.startswith("added ") else "")]
         keep += [f"reworked ({m.group(1)} lines)" for n in notes for m in [re.match(r"^large change: (\+\d+/−\d+) lines", n)] if m]
         keep = [n for n in keep if not n.startswith(("added backGroundFactor",))]
@@ -3467,12 +3478,17 @@ def _hl_modifications(out: dict) -> list:
         if subj.startswith(("Weapon", "Sensor", "Scene", "Level", "Damage", "Game", "Entity", "Template", "Mission")) or subj.startswith("__"):
             continue
         rem, add = {}, {}
+        bare = {w_: {n.split(" ", 1)[1] for n in notes if re.match(rf"^{w_} \w+$", n)} for w_ in ("removed", "added")}
         for n in notes:
             m = re.match(r"^(removed|added) (\w+):.*(?:tier|prevModification|reqModification|modClass).*$", n)
             if m and not m.group(2) in ("node", "preset", "emitter"):
                 (rem if m.group(1) == "removed" else add)[m.group(2)] = n
         if not (rem or add):
             continue
+        moved = [k for k in add if k in bare["removed"]]
+        if moved:                  # this is a modification list: bare additions next to a move are new mods
+            rem.update({k: add[k] for k in moved})
+            add.update({k: k for k in bare["added"] - bare["removed"]})
         reworked = [k for k in rem if k in add]
         gone = [k for k in rem if k not in add]
         new = [k for k in add if k not in rem]
@@ -3982,6 +3998,101 @@ def _hl_new_texts(out: dict, hl: list, ev_titles: list) -> list:
     return hl_out
 
 
+def _nctr_line(files: list) -> str:
+    """Radar identification codes (NCTR) shown by the RWR: which emitter now reads as what.
+    The emitter lists come from a passive-seeker sensor patch, the displayed codes from ui.csv."""
+    path = lambda f: f.get("path") or f.get("filename") or ""
+    csv = next((f.get("patch") or "" for f in files if path(f).endswith("lang/ui.csv")), "")
+    codes = {sign: dict(re.findall(rf'(?m)^\{sign}"(hud/\w+)";"([^"]*)"', csv)) for sign in "+-"}
+    patch = next((f.get("patch") or "" for f in files if "/sensors/" in path(f)
+                  and re.search(r'(?m)^\+\s+"name": "hud/', f.get("patch") or "")), "")
+    old, new = {}, {}
+    for hunk in re.split(r"(?m)^@@.*$", patch):
+        for found, skip in ((old, "+"), (new, "-")):
+            text = "\n".join(l[1:] for l in hunk.splitlines() if l and l[0] != skip)
+            for name, targets in re.findall(r'"name": "(hud/\w+)",\s*"targetType": (\[[^\]]*\]|"[^"]*")', text):
+                found.update(dict.fromkeys(re.findall(r'"([^"]+)"', targets), name))
+
+    def code(name, sign):
+        return codes[sign].get(name) or re.sub(r"_(m\d+|search|track)(?=_|$)", "", name[4:]).upper()
+
+    changed: dict = {}
+    added: dict = {}
+    for target, name in new.items():
+        before = old.get(target)
+        if before is None:
+            added.setdefault(code(name, "+"), []).append(target)
+        elif before != name and code(before, "-") != code(name, "+"):
+            changed.setdefault((code(before, "-"), code(name, "+")), []).append(target)
+    bits = [f"{', '.join(v)}: {a} → {b}" for (a, b), v in changed.items()]
+    bits += [f"{', '.join(v)}: + {k}" for k, v in added.items()]
+    # without new codes in ui.csv these are only sensor list edits
+    return "📡 RWR identification codes changed: " + " · ".join(bits) if bits and codes["+"] else ""
+
+
+def _nuke_plane_line(patch: str) -> str:
+    """Nations that listed two nuke planes of which only the second one is kept (gameplay.blkx)."""
+    res: dict = {}
+    seen: set = set()
+    for removed, kept in re.findall(r'(?m)^-\s+"country_\w+": \[\n((?:^-.*\n)+?)^\+\s+"country_\w+": \{\n((?:^\+.*\n){1,4})', patch):
+        keep = re.search(r'"unitName": "([^"]+)"', kept)
+        gone = [u for u in re.findall(r'"unitName": "([^"]+)"', removed) if keep and u != keep.group(1)]
+        pair = len(gone) == 1 and tuple(re.sub(r"_(usa|japan|italy|china|germany)(?=_killstreak)", "", u)
+                                         for u in (keep.group(1), gone[0]))
+        if pair and pair not in seen:                  # the same aircraft for two nations: said once
+            seen.add(pair)
+            name = lambda u: "{{" + u + "}}"          # the killstreak unit has its own name (☢ dropped later)
+            res[name(keep.group(1))] = name(gone[0])
+    if not res:
+        return ""
+    return "🎯 Nuke plane given by the respawn screen fixed: " + "; ".join(f"{k} (was {v})" for k, v in res.items())
+
+
+def _preset_loadouts(files: list) -> dict:
+    """{preset id: (old, new)} weapon contents ({weapon id: count}) of the presets touched in wpcost.blkx."""
+    patch = next((f.get("patch") or "" for f in files
+                  if str(f.get("path") or f.get("filename") or "").endswith("config/wpcost.blkx")), "")
+    sides = [{}, {}]
+    for hunk in re.split(r"(?m)^@@.*$", patch):
+        for found, skip in zip(sides, "+-"):
+            text = "\n".join(l[1:] for l in hunk.splitlines() if l and l[0] != skip)
+            for ident, body in re.findall(r'"(\w+)": \{[^{}]*?"sum_weapons": \{([^{}]*)\}', text):
+                found[ident] = {k: int(n) for k, n in re.findall(r'"(\w+)": (\d+)', body)}
+    old, new = sides
+    return {k: (old.get(k), new.get(k)) for k in old.keys() | new.keys()}
+
+
+def _loadout_text(weapons: dict) -> str:
+    def name(key):
+        if key.startswith("drop_tank_"):
+            return "drop tank"
+        return "{{w:%s}}" % re.sub(r"^(rocketguns|bombguns|cannon|payloadguns|torpedoes)_|_default$", "", key)
+    return " + ".join(f"{n}× {name(k)}" for k, n in weapons.items())
+
+
+def _nuke_loadout_lines(files: list) -> list:
+    """Weapons carried by the nuke planes (killstreak presets), when they change."""
+    res = []
+    for ident, (old, new) in sorted(_preset_loadouts(files).items()):
+        unit = re.match(r"^(\w+?_killstreak)_", ident)
+        if unit and old and new and old != new:
+            res.append("🧰 Nuke plane loadout: {{%s}}: %s → %s" % (unit.group(1), _loadout_text(old), _loadout_text(new)))
+    return res
+
+
+def _name_new_loadouts(lines: list, files: list) -> list:
+    """"New loadouts: j_35_ld8" reads better as the weapons the preset carries."""
+    presets = _preset_loadouts(files)
+
+    def named(line):
+        head, sep, ids = line.partition(": ")
+        if not (sep and head.startswith("🧰 New loadout")):
+            return line
+        parts = [_loadout_text(presets[i][1]) if i in presets and presets[i][1] else i for i in ids.split(", ")]
+        return head + sep + ", ".join(parts)
+    return [named(l) for l in lines]
+
+
 def _hl_patch_facts(files: list) -> list:
     """Facts read straight from a patch, for files that have no section of their own."""
     res = []
@@ -3994,6 +4105,16 @@ def _hl_patch_facts(files: list) -> list:
                            f"{' / '.join(dict.fromkeys(p[1] for p in pairs))}")
         if path.endswith("drone_launcher.das") and re.search(r'(?m)^\+.*"unit__ownsUnitId", true', patch):
             res.append("🛸 Launched drones now get their own unit ID")
+        if path.endswith("config/gameplay.blkx") and "bomber_nuclear" in patch:
+            line = _nuke_plane_line(patch)
+            if line:
+                res.append(line)
+        if path.endswith("objectgroups/dyn_sam_site_wide_arragement.blkx"):
+            res.append("🎯 SAM site launcher / radar arrangement changed")
+    res.extend(_nuke_loadout_lines(files))
+    nctr = _nctr_line(files)
+    if nctr:
+        res.append(nctr)
     lang = "\n".join(f.get("patch") or "" for f in files
                      if str(f.get("path") or f.get("filename") or "").endswith("lang/menu.csv"))
     screens = []
@@ -4073,7 +4194,9 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     hl.extend(_hl_gun_ammo(out))
     hl.extend(_hl_new_texts(out, hl, ev_titles))
     # Weapons whose behaviour changed (lock mode, ranges, guidance timings…): one card, grouped by identical change
-    hl.extend(_hl_weapons_rebalanced(out))
+    mods = next((f.get("patch") or "" for f in files if f["path"].endswith("char.vromfs.bin_u/config/modifications.blkx")), "")
+    new_mods = set(re.findall(r'(?m)^\+    "(\w+)": \{', mods)) - set(re.findall(r'(?m)^-    "(\w+)": \{', mods))
+    hl.extend(_hl_weapons_rebalanced(out, new_mods))
     # Modification tree changes per vehicle (removed / added / reworked), ids as in the game files
     hl.extend(_hl_modifications(out))
     hl.extend(_hl_skins(files, ph))
@@ -4091,6 +4214,7 @@ def build_highlights(files: list, new_v: dict, gone_v: dict, br_rep: dict, lang_
     hl[k:k] = low
     hl_ = top + hl
     hl_.extend(_hl_patch_facts(files))
+    hl_ = _name_new_loadouts(hl_, files)
     return hl_
 
 
@@ -4621,7 +4745,7 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
             ph.update(re.findall(r"\{\{([^}]+)\}\}", txt))
     if ph and resolve_names:
         have = {k: v for k, v in names.items() if k in ph}
-        extra = {x for x in ph if x[:2] in ("w:", "m:")}
+        extra = {x for x in ph if x[:2] in ("w:", "m:", "s:")}
         have.update(unit_display_names(sorted(ph - set(have) - extra), sha))
         for pre, csvs, cand in (("w:", ("units_weaponry.csv",), lambda i: (lambda j: [i, j, f"{j}_sam", f"{i}_sam", f"{j}_missile", f"weapons/{j}/short", f"weapons/{i}/short",
                                                                         f"weapons/{j}", f"weapons/{i}"])(re.sub(r"^\d+mm_|_user_cannon$", "", i))),
@@ -4634,6 +4758,8 @@ def detail_notes(files: list, sha: str, resolve_names: bool = True, parent_sha: 
             if pre == "w:":
                 for i in ids:
                     have[pre + i] = re.sub(r"\s+User Cannon$", "", have[pre + i])
+        for x in (x for x in extra if x.startswith("s:")):      # sensors are named inside their own file
+            have[x] = _sensor_name(sha, x[2:])
         names = {**names, **have}
     sub = lambda t: re.sub(r"\{\{([^}]+)\}\}", lambda m: names.get(m.group(1)) or m.group(1), t)
     renamed: dict = {}

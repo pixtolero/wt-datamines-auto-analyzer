@@ -2,6 +2,7 @@
 
 STRINGS = {
     "en": {
+        "reanalyse_tip": "Analyse this commit again (Ctrl+Shift+R): a newer version of the app can detect more", "reanalysed": "Commit analysed again",
         "home": "Home",
         "home_since": "Since your last visit",
         "home_recent": "Latest changes",
@@ -13,7 +14,7 @@ STRINGS = {
         "home_status": "Game versions and watch",
         "home_version": "Version {v} · what's new",
         "home_news": "New in {v}",
-        "home_news_text": "This home page; topics instead of section counts in the commit list; air defence target priorities and ground kill SL budget highlights.",
+        "home_news_text": "Re-analyse a commit with one button (Ctrl+Shift+R), Ctrl+R to refresh, tooltips on commits.",
         "topic_vehicles": "vehicles",
         "topic_br": "BR",
         "topic_weapons": "weapons",
@@ -113,6 +114,7 @@ STRINGS = {
         "net_auth": "GitHub refused the token: check it in Preferences → GitHub token"
     },
     "fr": {
+        "reanalyse_tip": "Ré-analyser ce commit (Ctrl+Maj+R) : une version plus récente de l'app peut détecter plus de choses", "reanalysed": "Commit ré-analysé",
         "home": "Accueil",
         "home_since": "Depuis ta dernière visite",
         "home_recent": "Derniers changements",
@@ -124,7 +126,7 @@ STRINGS = {
         "home_status": "Versions du jeu et surveillance",
         "home_version": "Version {v} · voir les nouveautés",
         "home_news": "Nouveau dans la {v}",
-        "home_news_text": "Cette page d'accueil ; des sujets à la place du nombre de sections dans la liste ; priorités de cible de la DCA et budget SL des destructions au sol.",
+        "home_news_text": "Ré-analyser un commit avec un bouton (Ctrl+Maj+R), Ctrl+R pour actualiser, infobulles sur les commits.",
         "topic_vehicles": "véhicules",
         "topic_br": "BR",
         "topic_weapons": "armes",
@@ -224,6 +226,7 @@ STRINGS = {
         "net_auth": "GitHub a refusé le jeton : vérifie-le dans Préférences → Jeton GitHub"
     },
     "it": {
+        "reanalyse_tip": "Rianalizza questo commit (Ctrl+Maiusc+R): una versione più recente dell'app può rilevare di più", "reanalysed": "Commit rianalizzato",
         "home": "Home",
         "home_since": "Dalla tua ultima visita",
         "home_recent": "Ultime modifiche",
@@ -235,7 +238,7 @@ STRINGS = {
         "home_status": "Versioni del gioco e monitoraggio",
         "home_version": "Versione {v} · novità",
         "home_news": "Novità nella {v}",
-        "home_news_text": "Questa pagina iniziale; argomenti al posto del numero di sezioni; priorità dei bersagli contraerei e budget SL per le uccisioni a terra.",
+        "home_news_text": "Rianalizza un commit con un pulsante (Ctrl+Maiusc+R), Ctrl+R per aggiornare, suggerimenti sui commit.",
         "topic_vehicles": "veicoli",
         "topic_br": "BR",
         "topic_weapons": "armi",
@@ -380,6 +383,7 @@ STRINGS = {
         "net_auth": "GitHub ha rifiutato il token: controllalo in Preferenze → Token GitHub"
     },
     "es": {
+        "reanalyse_tip": "Volver a analizar este commit (Ctrl+Mayús+R): una versión más reciente de la app puede detectar más", "reanalysed": "Commit analizado de nuevo",
         "home": "Inicio",
         "home_since": "Desde tu última visita",
         "home_recent": "Últimos cambios",
@@ -391,7 +395,7 @@ STRINGS = {
         "home_status": "Versiones del juego y vigilancia",
         "home_version": "Versión {v} · novedades",
         "home_news": "Novedades en {v}",
-        "home_news_text": "Esta página de inicio; temas en lugar del número de secciones; prioridades de objetivo antiaéreo y presupuesto SL por bajas terrestres.",
+        "home_news_text": "Volver a analizar un commit con un botón (Ctrl+Mayús+R), Ctrl+R para actualizar, ayudas emergentes en los commits.",
         "topic_vehicles": "vehículos",
         "topic_br": "BR",
         "topic_weapons": "armas",
@@ -536,6 +540,7 @@ STRINGS = {
         "net_auth": "GitHub rechazó el token: revísalo en Preferencias → Token de GitHub"
     },
     "ru": {
+        "reanalyse_tip": "Проанализировать коммит заново (Ctrl+Shift+R): новая версия приложения может найти больше", "reanalysed": "Коммит проанализирован заново",
         "home": "Главная",
         "home_since": "С вашего последнего визита",
         "home_recent": "Последние изменения",
@@ -547,7 +552,7 @@ STRINGS = {
         "home_status": "Версии игры и отслеживание",
         "home_version": "Версия {v} · что нового",
         "home_news": "Новое в {v}",
-        "home_news_text": "Главная страница; темы вместо числа разделов; приоритеты целей ПВО и бюджет СЛ за наземные уничтожения.",
+        "home_news_text": "Повторный анализ коммита одной кнопкой (Ctrl+Shift+R), Ctrl+R для обновления, подсказки у коммитов.",
         "topic_vehicles": "техника",
         "topic_br": "БР",
         "topic_weapons": "оружие",
@@ -692,6 +697,7 @@ STRINGS = {
         "net_auth": "GitHub отклонил токен: проверьте его в Настройки → Токен GitHub"
     },
     "de": {
+        "reanalyse_tip": "Diesen Commit neu analysieren (Strg+Umschalt+R): Eine neuere App-Version kann mehr erkennen", "reanalysed": "Commit neu analysiert",
         "home": "Startseite",
         "home_since": "Seit deinem letzten Besuch",
         "home_recent": "Neueste Änderungen",
@@ -703,7 +709,7 @@ STRINGS = {
         "home_status": "Spielversionen und Überwachung",
         "home_version": "Version {v} · Neuigkeiten",
         "home_news": "Neu in {v}",
-        "home_news_text": "Diese Startseite; Themen statt Abschnittszahl in der Liste; Zielprioritäten der Flugabwehr und SL-Budget für Bodenabschüsse.",
+        "home_news_text": "Commit per Knopfdruck neu analysieren (Strg+Umschalt+R), Strg+R zum Aktualisieren, Tooltips bei Commits.",
         "topic_vehicles": "Fahrzeuge",
         "topic_br": "BR",
         "topic_weapons": "Waffen",

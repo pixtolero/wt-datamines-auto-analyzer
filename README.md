@@ -51,7 +51,8 @@ Every commit starts with this *Highlights* block; the full, categorised details 
 - **Images**: changed images are downloaded and shown as thumbnails; new ones are linked in the report and can be attached to Discord alerts.
 - **Game versions** in the sidebar: current *dev* (datamine), *WiP live* and *regular live* ([War-Thunder-Live-Version](https://github.com/gszabi99/War-Thunder-Live-Version)).
 - **Discord alerts**: send any analysis to a webhook, or let new notable commits go out automatically.
-- **Analyse any commit**: paste a SHA or a commit URL.
+- **Analyse any commit**: paste a SHA or a commit URL. A button analyses the shown commit again (`Ctrl+Shift+R`), for instance after an update of the app.
+- **Keyboard shortcuts**: `Ctrl+R` check for new commits, `Ctrl+F` search, `Ctrl+Q` quit.
 - **Search** in the displayed commit (`Ctrl+F`), **copy as Markdown**, **open on GitHub**, filter out commits with nothing notable.
 - **Command line**: the same engine as a terminal tool (`--loop`, cron entry, one-shot `--commit`).
 

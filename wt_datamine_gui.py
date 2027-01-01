@@ -38,12 +38,12 @@ APP_ID = "io.github.pixtolero.WtDataminesAutoAnalyzer"
 APP_VERSION = wt.__version__
 
 RELEASE_NOTES = {   # shown in the About window ("What's New"); keep in sync with CHANGELOG.md
-    "en": "<p>Fewer, more relevant highlights.</p><ul><li>Home page: what changed since your last visit</li><li>Highlights translated into the interface language (Discord too)</li><li>Search the other analysed commits (history kept between sessions)</li><li>Missions, aircraft features, reworked vehicles, tech tree moves and loadout changes</li><li>Discord: send the highlights as a PNG image instead of embeds</li><li>Update check, GitHub token, notification categories</li><li>Economy summary; weapons and modifications by their in-game names</li><li>Export all the highlights as Markdown, a clipboard image or a PNG file</li></ul>",
-    "fr": "<p>Des highlights moins nombreux et plus pertinents.</p><ul><li>Page d'accueil : ce qui a changé depuis ta dernière visite</li><li>Highlights traduits dans la langue de l'interface (Discord aussi)</li><li>Recherche dans les autres commits analysés (historique conservé entre les sessions)</li><li>Missions, caractéristiques d'avions, véhicules retravaillés, arbre technologique et chargements</li><li>Discord : envoi des highlights en image PNG au lieu des embeds</li><li>Vérification des mises à jour, jeton GitHub, catégories de notification</li><li>Synthèse de l'économie ; armes et modifications avec leurs noms en jeu</li><li>Export de tous les highlights en Markdown, image dans le presse-papiers ou fichier PNG</li></ul>",
-    "it": "<p>Highlight meno numerosi e più rilevanti.</p><ul><li>Pagina iniziale: cosa è cambiato dalla tua ultima visita</li><li>Highlight tradotti nella lingua dell'interfaccia (anche su Discord)</li><li>Ricerca negli altri commit analizzati (cronologia conservata tra le sessioni)</li><li>Missioni, caratteristiche degli aerei, veicoli rielaborati, albero tecnologico e configurazioni</li><li>Discord: invio degli highlight come immagine PNG invece degli embed</li><li>Controllo aggiornamenti, token GitHub, categorie di notifica</li><li>Riepilogo dell'economia; armi e modifiche con i nomi del gioco</li><li>Esporta tutti gli highlight in Markdown, immagine negli appunti o file PNG</li></ul>",
-    "es": "<p>Highlights menos numerosos y más relevantes.</p><ul><li>Página de inicio: qué ha cambiado desde tu última visita</li><li>Highlights traducidos al idioma de la interfaz (también en Discord)</li><li>Búsqueda en los demás commits analizados (historial conservado entre sesiones)</li><li>Misiones, características de aviones, vehículos reelaborados, árbol tecnológico y configuraciones</li><li>Discord: envío de los highlights como imagen PNG en lugar de embeds</li><li>Comprobación de actualizaciones, token de GitHub, categorías de notificación</li><li>Resumen de economía; armas y modificaciones con sus nombres del juego</li><li>Exporta todos los highlights como Markdown, imagen en el portapapeles o archivo PNG</li></ul>",
-    "ru": "<p>Меньше хайлайтов, но важнее.</p><ul><li>Главная страница: что изменилось с вашего последнего визита</li><li>Хайлайты переведены на язык интерфейса (в Discord тоже)</li><li>Поиск по другим проанализированным коммитам (история сохраняется между сеансами)</li><li>Миссии, особенности самолётов, переработанная техника, дерево исследований и наборы вооружения</li><li>Discord: отправка хайлайтов картинкой PNG вместо эмбедов</li><li>Проверка обновлений, токен GitHub, категории уведомлений</li><li>Сводка по экономике; вооружение и модификации с игровыми названиями</li><li>Экспорт всех хайлайтов в Markdown, изображением в буфер или файлом PNG</li></ul>",
-    "de": "<p>Weniger, aber relevantere Highlights.</p><ul><li>Startseite: was sich seit deinem letzten Besuch geändert hat</li><li>Highlights in der Sprache der Oberfläche (auch auf Discord)</li><li>Suche in den anderen analysierten Commits (Verlauf bleibt zwischen Sitzungen erhalten)</li><li>Missionen, Flugzeugmerkmale, überarbeitete Fahrzeuge, Technologiebaum und Beladungen</li><li>Discord: Highlights als PNG-Bild statt Embeds senden</li><li>Update-Prüfung, GitHub-Token, Benachrichtigungskategorien</li><li>Wirtschaftsübersicht; Waffen und Modifikationen mit Spielnamen</li><li>Alle Highlights als Markdown, Zwischenablage-Bild oder PNG-Datei exportieren</li></ul>",
+    "en": "<p>Fewer, more relevant highlights.</p><ul><li>Re-analyse a commit with one button (Ctrl+Shift+R), Ctrl+R to refresh, tooltips on commits</li><li>Home page: what changed since your last visit</li><li>Highlights translated into the interface language (Discord too)</li><li>Search the other analysed commits (history kept between sessions)</li><li>Missions, aircraft features, reworked vehicles, tech tree moves and loadout changes</li><li>Discord: send the highlights as a PNG image instead of embeds</li><li>Update check, GitHub token, notification categories</li><li>Economy summary; weapons and modifications by their in-game names</li><li>Export all the highlights as Markdown, a clipboard image or a PNG file</li></ul>",
+    "fr": "<p>Des highlights moins nombreux et plus pertinents.</p><ul><li>Ré-analyser un commit avec un bouton (Ctrl+Maj+R), Ctrl+R pour actualiser, infobulles sur les commits</li><li>Page d'accueil : ce qui a changé depuis ta dernière visite</li><li>Highlights traduits dans la langue de l'interface (Discord aussi)</li><li>Recherche dans les autres commits analysés (historique conservé entre les sessions)</li><li>Missions, caractéristiques d'avions, véhicules retravaillés, arbre technologique et chargements</li><li>Discord : envoi des highlights en image PNG au lieu des embeds</li><li>Vérification des mises à jour, jeton GitHub, catégories de notification</li><li>Synthèse de l'économie ; armes et modifications avec leurs noms en jeu</li><li>Export de tous les highlights en Markdown, image dans le presse-papiers ou fichier PNG</li></ul>",
+    "it": "<p>Highlight meno numerosi e più rilevanti.</p><ul><li>Rianalizza un commit con un pulsante (Ctrl+Maiusc+R), Ctrl+R per aggiornare, suggerimenti sui commit</li><li>Pagina iniziale: cosa è cambiato dalla tua ultima visita</li><li>Highlight tradotti nella lingua dell'interfaccia (anche su Discord)</li><li>Ricerca negli altri commit analizzati (cronologia conservata tra le sessioni)</li><li>Missioni, caratteristiche degli aerei, veicoli rielaborati, albero tecnologico e configurazioni</li><li>Discord: invio degli highlight come immagine PNG invece degli embed</li><li>Controllo aggiornamenti, token GitHub, categorie di notifica</li><li>Riepilogo dell'economia; armi e modifiche con i nomi del gioco</li><li>Esporta tutti gli highlight in Markdown, immagine negli appunti o file PNG</li></ul>",
+    "es": "<p>Highlights menos numerosos y más relevantes.</p><ul><li>Volver a analizar un commit con un botón (Ctrl+Mayús+R), Ctrl+R para actualizar, ayudas emergentes en los commits</li><li>Página de inicio: qué ha cambiado desde tu última visita</li><li>Highlights traducidos al idioma de la interfaz (también en Discord)</li><li>Búsqueda en los demás commits analizados (historial conservado entre sesiones)</li><li>Misiones, características de aviones, vehículos reelaborados, árbol tecnológico y configuraciones</li><li>Discord: envío de los highlights como imagen PNG en lugar de embeds</li><li>Comprobación de actualizaciones, token de GitHub, categorías de notificación</li><li>Resumen de economía; armas y modificaciones con sus nombres del juego</li><li>Exporta todos los highlights como Markdown, imagen en el portapapeles o archivo PNG</li></ul>",
+    "ru": "<p>Меньше хайлайтов, но важнее.</p><ul><li>Повторный анализ коммита одной кнопкой (Ctrl+Shift+R), Ctrl+R для обновления, подсказки у коммитов</li><li>Главная страница: что изменилось с вашего последнего визита</li><li>Хайлайты переведены на язык интерфейса (в Discord тоже)</li><li>Поиск по другим проанализированным коммитам (история сохраняется между сеансами)</li><li>Миссии, особенности самолётов, переработанная техника, дерево исследований и наборы вооружения</li><li>Discord: отправка хайлайтов картинкой PNG вместо эмбедов</li><li>Проверка обновлений, токен GitHub, категории уведомлений</li><li>Сводка по экономике; вооружение и модификации с игровыми названиями</li><li>Экспорт всех хайлайтов в Markdown, изображением в буфер или файлом PNG</li></ul>",
+    "de": "<p>Weniger, aber relevantere Highlights.</p><ul><li>Commit per Knopfdruck neu analysieren (Strg+Umschalt+R), Strg+R zum Aktualisieren, Tooltips bei Commits</li><li>Startseite: was sich seit deinem letzten Besuch geändert hat</li><li>Highlights in der Sprache der Oberfläche (auch auf Discord)</li><li>Suche in den anderen analysierten Commits (Verlauf bleibt zwischen Sitzungen erhalten)</li><li>Missionen, Flugzeugmerkmale, überarbeitete Fahrzeuge, Technologiebaum und Beladungen</li><li>Discord: Highlights als PNG-Bild statt Embeds senden</li><li>Update-Prüfung, GitHub-Token, Benachrichtigungskategorien</li><li>Wirtschaftsübersicht; Waffen und Modifikationen mit Spielnamen</li><li>Alle Highlights als Markdown, Zwischenablage-Bild oder PNG-Datei exportieren</li></ul>",
 }
 APP_URL = "https://github.com/pixtolero/wt-datamines-auto-analyzer"
 START_HIDDEN = False          # set by --background: start without showing the window
@@ -730,6 +730,22 @@ def should_notify(res: dict) -> bool:
     return bool(res["interesting"] and not res["version_only"])
 
 
+def commit_tooltip(commit: dict, res: dict | None = None, limit: int = 4) -> str:
+    """Hover text of a commit in the list: version, author, date, then its first highlights."""
+    date = commit.get("date", "")[:16].replace("T", " ")
+    lines = [commit.get("message") or commit["sha"][:7],
+             " · ".join(x for x in (commit["sha"][:7], commit.get("author"), date and date + " UTC") if x)]
+    hl = (res or {}).get("details", {}).get("__highlights__") or []
+    if hl:
+        lines.append("")
+        for line in hl[:limit]:
+            text = wt.localize_highlight(line, _lang)
+            lines.append(text if len(text) <= 100 else text[:99].rstrip() + "…")
+        if len(hl) > limit:
+            lines.append(f"+{len(hl) - limit}")
+    return "\n".join(lines)
+
+
 class CommitRow(Adw.ActionRow):
     def __init__(self, commit: dict):
         super().__init__(activatable=True)
@@ -745,11 +761,13 @@ class CommitRow(Adw.ActionRow):
         self.add_suffix(self.new_chip)
         self.add_suffix(self.chip)
         self.add_suffix(Gtk.Image.new_from_icon_name("go-next-symbolic"))
+        self.set_tooltip_text(commit_tooltip(commit))
 
     def set_result(self, res: dict | None):
         self.result = res
         if not res:
             return
+        self.set_tooltip_text(commit_tooltip(self.commit, res))
         label = hl_summary(res["details"])
         self.new_chip.set_visible(bool(label))
         if label:
@@ -780,6 +798,7 @@ class Window(Adw.ApplicationWindow):
         self.current: dict | None = None
         self.running = True
         self.hide_empty = False
+        self._reanalysing: set = set()
         self.state = wt.load_state()
         self.last_poll = None
         self.lock = threading.Lock()
@@ -921,6 +940,10 @@ class Window(Adw.ApplicationWindow):
         self.content_header.pack_end(self.discord_btn)
         self.content_header.pack_end(self.copy_btn)
         self.content_header.pack_end(self.open_btn)
+        self.reanalyse_btn = Gtk.Button(icon_name="emblem-synchronizing-symbolic", tooltip_text=tr("reanalyse_tip"),
+                                        sensitive=False)
+        self.reanalyse_btn.connect("clicked", lambda *_: self.reanalyse())
+        self.content_header.pack_end(self.reanalyse_btn)
         self._query = ""
         self.search_btn = Gtk.ToggleButton(icon_name="system-search-symbolic", tooltip_text=tr("search_tip"))
         self.content_header.pack_start(self.search_btn)
@@ -934,9 +957,10 @@ class Window(Adw.ApplicationWindow):
         self.search_entry.connect("search-changed", self._on_search_changed)
         self.searchbar.connect("notify::search-mode-enabled", self._on_search_mode)
         view.add_top_bar(self.searchbar)
-        act = Gio.SimpleAction.new("search", None)
-        act.connect("activate", lambda *_: self._focus_search())
-        self.add_action(act)
+        for name, cb in (("search", self._focus_search), ("refresh", self.poll_now), ("reanalyse", self.reanalyse)):
+            act = Gio.SimpleAction.new(name, None)
+            act.connect("activate", lambda *_, cb=cb: cb())
+            self.add_action(act)
 
         self.stack = Gtk.Stack(transition_type=Gtk.StackTransitionType.CROSSFADE)
         self.empty = Adw.StatusPage(icon_name="folder-saved-search-symbolic", title=tr("empty_title"),
@@ -1064,7 +1088,7 @@ class Window(Adw.ApplicationWindow):
         self.listbox.unselect_all()
         self.title.set_title(tr("home"))
         self.title.set_subtitle("")
-        for b in (self.discord_btn, self.copy_btn, self.open_btn):
+        for b in (self.discord_btn, self.copy_btn, self.open_btn, self.reanalyse_btn):
             b.set_sensitive(False)
         self.stack.set_visible_child_name("home")
         self._refresh_home()
@@ -1193,8 +1217,44 @@ class Window(Adw.ApplicationWindow):
             GLib.idle_add(self._analysed, sha, res)
         threading.Thread(target=work, daemon=True).start()
 
+    def reanalyse(self):
+        """Analyse the shown commit again (after an update of the app, more can be detected). The cached
+        result is kept if it fails; nothing is sent to Discord."""
+        if not self.current or self.stack.get_visible_child_name() != "detail":
+            return
+        commit = self.current["commit"]
+        sha = commit["sha"]
+        if sha in self._reanalysing:
+            return
+        self._reanalysing.add(sha)
+        self._loading(sha)
+        def work():
+            res = None
+            try:
+                res = analyze(sha, commit, lambda f, k, kw: GLib.idle_add(self._set_progress, sha, f, k, kw))
+            finally:
+                GLib.idle_add(self._reanalysed, sha, res)
+        threading.Thread(target=work, daemon=True).start()
+
+    def _reanalysed(self, sha, res):
+        self._reanalysing.discard(sha)
+        waiting = self.stack.get_visible_child_name() == "loading" and self._loading_sha == sha
+        if res is None:
+            self._toast(net_error_text() or tr("analysis_fail"))
+            if waiting:
+                self._render(self.cache.get(sha) or self.current)
+            return
+        self._cache_result(sha, res)
+        self._toast(tr("reanalysed"))
+        if waiting:
+            self._render(res)
+        elif self.current and self.current["commit"]["sha"] == sha:
+            if self.stack.get_visible_child_name() == "detail":
+                self._render(res)
+
     def _loading(self, sha):
         self._loading_sha = sha
+        self.reanalyse_btn.set_sensitive(False)
         self.pbar.set_fraction(0.0)
         self.pbar.set_text(tr("loading"))
         self.stack.set_visible_child_name("loading")
@@ -1282,6 +1342,7 @@ class Window(Adw.ApplicationWindow):
         self.discord_btn.set_tooltip_text(tr("discord_tip") if wt.DISCORD_WEBHOOK_URL else tr("discord_nohook"))
         self.copy_btn.set_sensitive(bool(res["markdown"]))
         self.open_btn.set_sensitive(bool(res["commit"].get("url")))
+        self.reanalyse_btn.set_sensitive(res["commit"]["sha"] not in self._reanalysing)
         self.stack.set_visible_child_name("detail")
 
     PART_SIZE = 40                                   # sections per "Part n" tab
@@ -2111,6 +2172,8 @@ class App(Adw.Application):
             self.add_action(act)
         self.set_accels_for_action("app.quit", ["<Control>q"])
         self.set_accels_for_action("win.search", ["<Control>f"])
+        self.set_accels_for_action("win.refresh", ["<Control>r", "F5"])
+        self.set_accels_for_action("win.reanalyse", ["<Control><Shift>r"])
         self._start_tray()
         show = Gio.SimpleAction.new("show-commit", GLib.VariantType.new("s"))
         show.connect("activate", lambda _a, p: self._on_show_commit(p.get_string()))

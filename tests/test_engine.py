@@ -913,12 +913,49 @@ class Dumps51And52(unittest.TestCase):
 
     def test_helmet_sight_range(self):
         hl = self.w._hl_sensors_techtree({"Sensor: su_ols": ["added hmd: range1 20 km", "removed hmd: range1 25 km"]})
-        self.assertIn("📡 Helmet sight range: su_ols: 25 → 20 km", hl)
+        self.assertIn("📡 Helmet sight range: {{s:su_ols}}: 25 → 20 km", hl)
 
     def test_loading_screen(self):
         files = [{"path": "mis.vromfs.bin_u/loadingbg/login_layer_x.blkx", "status": "added"},
                  {"path": "lang.vromfs.bin_u/lang/menu.csv", "patch": '+"loading_bg/login_layer_x";"Santa";"Noel"'}]
         self.assertEqual(self.w._hl_patch_facts(files), ["🖼️ New loading screen: Santa"])
+
+
+class Dumps53And54(unittest.TestCase):
+    def setUp(self):
+        self.w = load_engine()
+
+    def test_nctr_codes(self):
+        patch = ('@@ -1 +1 @@\n     {\n-      "name": "hud/hawk",\n-      "targetType": "AN/MPQ-50"\n'
+                 '+      "name": "hud/hawk_search",\n+      "targetType": "AN/MPQ-50"\n     },')
+        files = [{"path": "aces.vromfs.bin_u/gamedata/sensors/esm.blkx", "patch": patch},
+                 {"path": "lang.vromfs.bin_u/lang/ui.csv", "patch": '+"hud/hawk_search";"PAR";"PAR"'}]
+        self.assertEqual(self.w._nctr_line(files), "📡 RWR identification codes changed: AN/MPQ-50: HAWK → PAR")
+
+    def test_nuke_plane(self):
+        patch = ('-          "country_usa": [\n-            "unitName": "a_killstreak",\n'
+                 '-            "unitName": "b_killstreak",\n-          ],\n'
+                 '+          "country_usa": {\n+            "unitName": "b_killstreak",\n+          },\n')
+        self.assertEqual(self.w._nuke_plane_line(patch),
+                         "🎯 Nuke plane given by the respawn screen fixed: {{b_killstreak}} (was {{a_killstreak}})")
+
+    def test_nuke_loadout_and_new_loadout_names(self):
+        patch = ('@@ -1 +1 @@\n       "j_10a_killstreak_1xkb1": {\n         "sum_weapons": {\n'
+                 '+          "rocketguns_cn_pl8b": 2,\n           "bombguns_cn_kb1": 1\n         }\n       },')
+        files = [{"path": "char.vromfs.bin_u/config/wpcost.blkx", "patch": patch}]
+        self.assertEqual(self.w._nuke_loadout_lines(files),
+                         ["🧰 Nuke plane loadout: {{j_10a_killstreak}}: 1× {{w:cn_kb1}} → 2× {{w:cn_pl8b}} + 1× {{w:cn_kb1}}"])
+        self.assertEqual(self.w._name_new_loadouts(["🧰 New loadout: j_10a_killstreak_1xkb1"], files),
+                         ["🧰 New loadout: 2× {{w:cn_pl8b}} + 1× {{w:cn_kb1}}"])
+
+    def test_new_weapon_is_not_rebalanced(self):
+        out = {"Weapon: cn_pl15": ["added timeTableCorrection: [1]"]}
+        self.assertEqual(self.w._hl_weapons_rebalanced(out, {"cn_pl15"}), [])
+
+    def test_moved_modification(self):
+        hl = self.w._hl_modifications({"J-35": ["removed cn_pl10", "added cn_pl15",
+                                                "added cn_pl10: reqModification cn_pl15"]})
+        self.assertEqual(hl, ["🔧 J-35: modifications — added: {{m:cn_pl15}}; requirements changed: {{m:cn_pl10}}"])
 
 
 if __name__ == "__main__":
