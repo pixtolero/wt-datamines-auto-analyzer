@@ -1476,6 +1476,7 @@ def extract_vehicle_names(paths: list) -> list:
 
 
 def extract_weapon_names(paths: list) -> list:
+    """Extract sorted weapon names from changed datamine paths."""
     names = set()
     for _, p in paths:
         m = re.search(r"gamedata/weapons/[^/]+/([^/]+?)(?:\.blkx?)?$", p)
@@ -1485,6 +1486,7 @@ def extract_weapon_names(paths: list) -> list:
 
 
 def extract_lang_names(paths: list) -> list:
+    """Extract sorted localization names from changed datamine paths."""
     names = set()
     for _, p in paths:
         m = re.search(r"lang/\d+/([^/]+)$", p)
@@ -1528,6 +1530,7 @@ EXTRACTORS = {
 
 
 def category_is_vehicle(category: str) -> bool:
+    """Return whether a category name describes a vehicle."""
     return "VEHICLE" in category
 
 
@@ -1676,6 +1679,7 @@ def format_country(raw: str) -> str:
 # ---- Battle rating helpers ------------------------------------------------ #
 
 def economic_rank_to_br(raw: str) -> str:
+    """Convert an economic rank value to a battle rating string."""
     try:
         return f"{int(float(raw)) / 3 + 1:.1f}"
     except ValueError:
@@ -4225,6 +4229,7 @@ REVERT_RATIO = 0.6
 
 
 def base_of(path: str) -> str:
+    """Return the base name of a path without its directory or extension."""
     return path.rsplit("/", 1)[-1].rsplit(".", 1)[0]
 
 
@@ -4799,6 +4804,7 @@ def format_detail_markdown(details: dict, version_line: str | None = None, full:
 
 
 def version_line_from(files: list) -> str | None:
+    """Build the old-to-new version line from changed files, if present."""
     for f in files:
         if f["path"] == "version" and f.get("patch"):
             o = [l[1:] for l in f["patch"].splitlines() if l.startswith("-") and not l.startswith("---")]
@@ -5122,6 +5128,7 @@ def analyze_commit(ref: str, dump: bool = False, discord_enabled: bool = False,
 
 def poll_once(download_enabled: bool = True, discord_enabled: bool = True,
                forget_ledger: bool = False) -> int:
+                   """Run one polling cycle and report any new datamine changes."""
     state = load_state()
     if forget_ledger:
         state["alerted"] = []
@@ -5274,6 +5281,7 @@ def _cron_schedule(minutes: int) -> str:
 
 
 def cron_install(minutes: int) -> int:
+    """Install a cron job that runs this watcher on a schedule."""
     import shlex
     try:
         schedule = _cron_schedule(minutes)
@@ -5297,6 +5305,7 @@ def cron_install(minutes: int) -> int:
 
 
 def cron_uninstall() -> int:
+    """Remove this watcher's entry from the user's crontab."""
     lines = _crontab_read().splitlines()
     kept = [l for l in lines if CRON_MARK not in l]
     if len(kept) == len(lines):
@@ -5309,6 +5318,7 @@ def cron_uninstall() -> int:
 
 
 def cron_status() -> int:
+    """Print whether the watcher cron entry is installed and log details."""
     entry = [l for l in _crontab_read().splitlines() if CRON_MARK in l]
     print(GREEN("Cron entry: installed") if entry else YELLOW("Cron entry: not installed"))
     for l in entry:
@@ -5346,6 +5356,7 @@ def cron_run(args) -> int:
 
 
 def main() -> None:
+    """Parse command-line arguments and run the requested watcher action."""
     migrate_legacy_paths()
     parser = argparse.ArgumentParser(description="War Thunder datamine repo watcher (terminal + Discord)")
     parser.add_argument("--version", action="version", version=f"wt-datamines-auto-analyzer {__version__}")
